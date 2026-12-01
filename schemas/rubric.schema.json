@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gradeai/rubric.schema.json",
+  "title": "GradeAI rubric (spec Module B)",
+  "type": "object",
+  "required": ["assignment_id", "rubric_version", "status", "questions"],
+  "properties": {
+    "assignment_id": {"type": "string"},
+    "rubric_version": {"type": "string"},
+    "status": {"enum": ["draft", "approved"], "description": "Grading is blocked until 'approved'."},
+    "generated_by": {"enum": ["instructor", "llm_draft", "llm_draft_edited"]},
+    "approved_by": {"type": "string"},
+    "approved_at": {"type": "string", "format": "date-time"},
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["question_id", "question_text", "question_type", "max_marks", "criteria"],
+        "properties": {
+          "question_id": {"type": "string"},
+          "question_text": {"type": "string"},
+          "question_type": {"enum": ["theory", "math", "code", "diagram"]},
+          "max_marks": {"type": "number", "minimum": 0},
+          "reference_answer": {"type": "string"},
+          "criteria": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["criterion_id", "description", "max_marks"],
+              "properties": {
+                "criterion_id": {"type": "string"},
+                "description": {"type": "string"},
+                "max_marks": {"type": "number", "minimum": 0},
+                "expected_concepts": {"type": "array", "items": {"type": "string"}},
+                "evidence_requirements": {"type": "string"},
+                "partial_credit_rules": {"type": "array", "items": {"type": "string"}},
+                "acceptable_alternatives": {"type": "array", "items": {"type": "string"}},
+                "critical_errors": {"type": "array", "items": {"type": "string"}},
+                "verifier": {
+                  "description": "Optional deterministic check for this criterion.",
+                  "type": "object",
+                  "properties": {
+                    "kind": {"enum": ["sympy_equivalence", "numeric_tolerance", "code_tests"]},
+                    "expected": {"type": "string"},
+                    "tolerance": {"type": "number"},
+                    "tests_path": {"type": "string"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

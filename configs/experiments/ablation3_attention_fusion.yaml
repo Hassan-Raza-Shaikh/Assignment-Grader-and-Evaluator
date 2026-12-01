@@ -1,0 +1,5 @@
+# Ablation 3: fusion. Baseline for this one is ablation2 (text+image, concat). Only change: fusion.
+inherit: experiments/ablation2_text_image.yaml
+name: ablation3_attention_fusion
+model:
+  fusion: attention

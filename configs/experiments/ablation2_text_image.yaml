@@ -1,0 +1,5 @@
+# Ablation 2: modality. Only change vs baseline: add image input (concat fusion).
+inherit: base.yaml
+name: ablation2_text_image
+model:
+  use_image: true

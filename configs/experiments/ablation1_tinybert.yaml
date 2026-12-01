@@ -1,0 +1,5 @@
+# Ablation 1: text encoder. Only change vs baseline: the encoder.
+inherit: base.yaml
+name: ablation1_tinybert
+model:
+  text_encoder: huawei-noah/TinyBERT_General_4L_312D   # verify licence + param count before use

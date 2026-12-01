@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+build/
+dist/
+
+# Secrets
+.env
+
+# Data: never commit student data or downloaded datasets
+data/**
+!data/README.md
+!data/*/
+!data/*/.gitkeep
+
+# Model weights and large run artefacts
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+experiments/results/*/
+!experiments/results/summary/
+experiments/results/shifted_access_log.csv
+!experiments/results/README.md
+
+# App state
+*.sqlite
+*.db
+uploads/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

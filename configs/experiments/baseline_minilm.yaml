@@ -1,0 +1,3 @@
+# Text-only baseline (spec §12.1). Inherits everything from base.yaml.
+inherit: base.yaml
+name: baseline_minilm

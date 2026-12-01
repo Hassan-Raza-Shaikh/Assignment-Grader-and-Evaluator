@@ -1,0 +1,4 @@
+# Optional, heavy. Install only on machines doing OCR experiments.
+paddlepaddle
+paddleocr
+# TrOCR runs through `transformers` (already in requirements.txt).

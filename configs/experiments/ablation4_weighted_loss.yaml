@@ -1,0 +1,5 @@
+# Ablation 4: loss. Only change vs baseline: class-weighted cross-entropy.
+inherit: base.yaml
+name: ablation4_weighted_loss
+train:
+  loss: weighted_cross_entropy
