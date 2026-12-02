@@ -1,0 +1,68 @@
+{
+  "assignment_id": "SYNTHETIC_DEMO_A1",
+  "rubric_version": "v1",
+  "status": "draft",
+  "generated_by": "instructor",
+  "questions": [
+    {
+      "question_id": "Q1",
+      "question_text": "Explain the key difference between a stack and a queue data structure.",
+      "question_type": "theory",
+      "max_marks": 4.0,
+      "reference_answer": "A stack uses LIFO (Last-In First-Out) while a queue uses FIFO (First-In First-Out).",
+      "criteria": [
+        {
+          "criterion_id": "C1",
+          "description": "Conceptual accuracy, key terminology, and completeness of explanation.",
+          "max_marks": 4.0,
+          "expected_concepts": [
+            "Core concept definition",
+            "Accurate reasoning"
+          ],
+          "partial_credit_rules": [
+            "Award partial credit for valid core idea missing secondary details."
+          ]
+        }
+      ]
+    },
+    {
+      "question_id": "Q2",
+      "question_text": "Solve and simplify the algebraic expression x^2 - 1 into factored form.",
+      "question_type": "math",
+      "max_marks": 4.0,
+      "reference_answer": "(x - 1)(x + 1)",
+      "criteria": [
+        {
+          "criterion_id": "C1",
+          "description": "Correct factored algebraic expression equivalent to x^2 - 1.",
+          "max_marks": 4.0,
+          "verifier": {
+            "kind": "sympy_equivalence",
+            "expected": "x^2 - 1"
+          }
+        }
+      ]
+    },
+    {
+      "question_id": "Q3",
+      "question_text": "Explain why TCP uses a three-way handshake before sending data.",
+      "question_type": "theory",
+      "max_marks": 4.0,
+      "reference_answer": "To establish connection state, synchronize initial sequence numbers, and confirm two-way reachability.",
+      "criteria": [
+        {
+          "criterion_id": "C1",
+          "description": "Conceptual accuracy, key terminology, and completeness of explanation.",
+          "max_marks": 4.0,
+          "expected_concepts": [
+            "Core concept definition",
+            "Accurate reasoning"
+          ],
+          "partial_credit_rules": [
+            "Award partial credit for valid core idea missing secondary details."
+          ]
+        }
+      ]
+    }
+  ]
+}

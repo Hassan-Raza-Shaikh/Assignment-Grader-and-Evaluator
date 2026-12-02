@@ -7,8 +7,18 @@ levels, so they stay meaningful when criteria have different maxima.
 from __future__ import annotations
 
 import numpy as np
-from scipy.stats import pearsonr
-from sklearn.metrics import cohen_kappa_score, f1_score, recall_score
+
+try:
+    from scipy.stats import pearsonr as _scipy_pearsonr
+    from sklearn.metrics import (
+        cohen_kappa_score as _sk_cohen_kappa,
+        f1_score as _sk_f1_score,
+        recall_score as _sk_recall_score,
+    )
+    _HAS_SKLEARN_SCIPY = True
+except ImportError:
+    # Fallback when scipy/sklearn compiled extensions are blocked (e.g., Windows Application Control).
+    _HAS_SKLEARN_SCIPY = False
 
 
 def mae(y_true, y_pred) -> float:
@@ -21,19 +31,67 @@ def rmse(y_true, y_pred) -> float:
 
 def qwk(y_true, y_pred) -> float:
     """Quadratic weighted kappa on integer levels: agreement that penalises big misses more."""
-    return float(cohen_kappa_score(y_true, y_pred, weights="quadratic"))
+    if _HAS_SKLEARN_SCIPY:
+        return float(_sk_cohen_kappa(y_true, y_pred, weights="quadratic"))
+    y1 = np.asarray(y_true)
+    y2 = np.asarray(y_pred)
+    labels = np.unique(np.concatenate([y1, y2]))
+    n_classes = len(labels)
+    if n_classes <= 1:
+        return 1.0
+    idx1 = np.searchsorted(labels, y1)
+    idx2 = np.searchsorted(labels, y2)
+    conf = np.zeros((n_classes, n_classes), dtype=float)
+    np.add.at(conf, (idx1, idx2), 1.0)
+    hist1 = conf.sum(axis=1)
+    hist2 = conf.sum(axis=0)
+    expected = np.outer(hist1, hist2) / len(y1)
+    grid = np.arange(n_classes, dtype=float)
+    weights = (grid[:, None] - grid[None, :]) ** 2 / (n_classes - 1) ** 2
+    denom = np.sum(weights * expected)
+    return 1.0 if denom == 0 else float(1.0 - np.sum(weights * conf) / denom)
 
 
 def pearson(y_true, y_pred) -> float:
-    return float(pearsonr(np.asarray(y_true, float), np.asarray(y_pred, float))[0])
+    if _HAS_SKLEARN_SCIPY:
+        return float(_scipy_pearsonr(np.asarray(y_true, float), np.asarray(y_pred, float))[0])
+    x = np.asarray(y_true, float)
+    y = np.asarray(y_pred, float)
+    dx = x - x.mean()
+    dy = y - y.mean()
+    denom = float(np.sqrt(np.sum(dx * dx) * np.sum(dy * dy)))
+    return float("nan") if denom == 0.0 else float(np.sum(dx * dy) / denom)
 
 
 def macro_f1(y_true, y_pred) -> float:
-    return float(f1_score(y_true, y_pred, average="macro", zero_division=0))
+    if _HAS_SKLEARN_SCIPY:
+        return float(_sk_f1_score(y_true, y_pred, average="macro", zero_division=0))
+    yt = np.asarray(y_true)
+    yp = np.asarray(y_pred)
+    labels = np.unique(np.concatenate([yt, yp]))
+    scores = []
+    for c in labels:
+        tp = float(np.sum((yt == c) & (yp == c)))
+        fp = float(np.sum((yt != c) & (yp == c)))
+        fn = float(np.sum((yt == c) & (yp != c)))
+        denom = 2.0 * tp + fp + fn
+        scores.append(0.0 if denom == 0.0 else (2.0 * tp) / denom)
+    return float(np.mean(scores)) if scores else 0.0
 
 
 def macro_recall(y_true, y_pred) -> float:
-    return float(recall_score(y_true, y_pred, average="macro", zero_division=0))
+    if _HAS_SKLEARN_SCIPY:
+        return float(_sk_recall_score(y_true, y_pred, average="macro", zero_division=0))
+    yt = np.asarray(y_true)
+    yp = np.asarray(y_pred)
+    labels = np.unique(np.concatenate([yt, yp]))
+    scores = []
+    for c in labels:
+        tp = float(np.sum((yt == c) & (yp == c)))
+        fn = float(np.sum((yt == c) & (yp != c)))
+        denom = tp + fn
+        scores.append(0.0 if denom == 0.0 else tp / denom)
+    return float(np.mean(scores)) if scores else 0.0
 
 
 def ece(probs, y_true, n_bins: int = 15) -> float:
