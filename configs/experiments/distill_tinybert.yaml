@@ -1,0 +1,6 @@
+# Efficiency strategy 2: distill the best teacher into a smaller TinyBERT student.
+inherit: experiments/ablation1_tinybert.yaml
+name: distill_tinybert
+distill:
+  alpha: 0.5
+  temperature: 2.0

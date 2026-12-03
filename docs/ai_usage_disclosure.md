@@ -7,3 +7,11 @@ changes code or documents.
 | Date | Tool | What it produced | Reviewed/understood by |
 |---|---|---|---|
 | 2026-12-01 | Claude Code | Repository scaffold, handoff docs (CLAUDE.md, STATUS, DECISIONS), stub modules, metrics/split/seed utilities and their tests | _fill in_ |
+| 2026-12-01 | Antigravity | Part-by-part plan PDF (`docs/GradeAI_Part_by_Part_Plan.pdf`), NumPy fallback in `src/gradeai/evaluation/metrics.py`, `requirements.lock.txt` | _fill in_ |
+| 2026-12-01 | Antigravity | SAF & Mohler dataset loaders (`src/gradeai/data/sources/`), `scripts/prepare_data.py`, `notebooks/01_data_analysis.ipynb`, `tests/test_data_schema.py`, data inventory/decisions updates | _fill in_ |
+| 2026-12-01 | Antigravity | Phase 2 baseline model/training/latency code (`dataset.py`, `text_encoder.py`, `scoring_head.py`, `grader.py`, `losses.py`, `latency.py`, `train.py`, `scripts/{train,evaluate}.py`, `notebooks/02_baseline_training.ipynb`, `tests/test_baseline_model.py`) | _fill in_ |
+| 2026-12-01 | Antigravity | Phase 3 multimodal encoder/fusion (`visual_encoder.py`, `fusion.py`, updated `grader.py`/`dataset.py`/`train.py`), `prepare_multimodal_subset.py`, `math_verifier.py`, `code_runner.py`, `tests/test_multimodal_and_verifiers.py` | _fill in_ |
+| 2026-12-01 | Antigravity | Phase 4 optimization & ablation pipeline (`quantize.py`, `distill.py`, `pareto.py`, `distill_tinybert.yaml`, `run_ablations.py`, `03_ablations_and_efficiency.ipynb`, `tests/test_optimize_and_ablations.py`) | _fill in_ |
+| 2026-12-01 | Antigravity | Phase 5 trust, calibration, rejection, robustness & explainability (`calibration.py`, `review_policy.py`, `robustness.py`, `token_attribution.py`, `gradcam.py`, `04_trust_and_shifted_eval.ipynb`, `tests/test_trust_and_explain.py`) | _fill in_ |
+| 2026-12-01 | Antigravity | Phase 6 document pipeline, hybrid grading engine, SQLite ORM, Excel/PDF reporting, 5-page Streamlit app, synthetic demo PDFs & integration tests | _fill in_ |
+| 2026-12-03 | Antigravity | D6 Siamese feature-cached training/inference refactor (`dataset.py`, `text_encoder.py`, `grader.py`, `train.py`, `distill.py`, `quantize.py`, `robustness.py`, `token_attribution.py`, `gradcam.py`), Windows DLL compatibility guards (`visual_encoder.py`, `pdf_extract.py`), `scripts/run_remaining_experiments.py`, `reports/failure_cases.md` | _fill in_ |

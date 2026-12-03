@@ -3,8 +3,11 @@
 Usage: python scripts/train.py --config configs/experiments/baseline_minilm.yaml --seed 0
 """
 
+from __future__ import annotations
+
 import argparse
 
+from gradeai.training.train import train
 from gradeai.utils.config import load_config
 
 
@@ -14,8 +17,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     cfg = load_config(args.config)
-    # TODO (Phase 2): from gradeai.training.train import train; train(cfg, args.seed)
-    raise NotImplementedError(f"training not implemented yet (config '{cfg.get('name')}', seed {args.seed})")
+    run_dir = train(cfg, seed=args.seed)
+    print(f"Finished training. Artifacts saved to: {run_dir}")
 
 
 if __name__ == "__main__":

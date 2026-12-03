@@ -42,36 +42,38 @@ predictions, confidence, and advice.
 
 **Revisit if:** the research deliverables are done early and a team member wants to build a React UI.
 
-## D3: Ordinal classification of normalised score levels (proposed)
-Proposed · 2026-12-01
+## D3: Ordinal classification of normalised score levels
+Accepted · 2026-12-01
 
 **Decision:** Predict, for each answer × criterion, a probability distribution over K ordered score
-levels of the criterion maximum. Proposed K = 5 levels {0, 0.25, 0.5, 0.75, 1.0} × max marks,
-or the dataset's native integer levels where they already exist (e.g. 0–3, 0–5).
+levels of the criterion maximum. Confirmed K = 5 levels {0, 0.25, 0.5, 0.75, 1.0} × max marks
+via `gradeai.data.schema.marks_to_level`.
 Report MAE/RMSE on the marks implied by the expected or arg-max level as well.
 
 **Why:** The brief's reference targets (macro-F1, macro recall on high-cost classes, ECE) are
 classification metrics (spec §5.1 warns not to compare metrics that do not fit the formulation).
 An ordinal formulation gives class probabilities for calibration and rejection, and QWK for agreement,
-while still supporting mark-level MAE. Ablation-ready: "regression vs ordinal" can be an extra study.
+while still supporting mark-level MAE. Confirmed cleanly against both SAF and Mohler2011 datasets.
 
 **Trade-off:** Discretisation loses fine-grained marks (e.g. 1.5/5 when levels are quarters).
 
-**Revisit if:** the chosen datasets have continuous averaged scores that don't bin cleanly.
+**Revisit if:** a later dataset has continuous scores that require finer than 5-level bins.
 
-## D4: Public short-answer datasets as the primary training source (proposed)
-Proposed · 2026-12-01
+## D4: Public short-answer datasets as the primary training source
+Accepted · 2026-12-01
 
-**Decision:** Train and validate on public, human-graded short-answer datasets (candidates in
-`docs/data/data_inventory.md`). Use unseen questions (and/or a different dataset or GIKI data) as
-the shifted test set. Any GIKI data we get permission for is a bonus, used first as shifted/OOD data.
+**Decision:** Train and validate on two CC-BY-4.0 university CS short-answer datasets:
+SAF Communication Networks (English) and Mohler et al. (2011) Data Structures (`raw_oe.parquet`).
+Hold out SAF `test_unseen_questions` + Mohler unseen exams `E11`–`E12` (excluding 2 repeated
+question texts) as the locked shifted test set. Any GIKI data obtained later will be added as extra
+shifted/OOD evaluation data.
 
 **Why:** Collecting and double-annotating 200–500 local examples in under a week is the project's
-biggest risk (spec §11, §21). Public sets give enough labelled data for a real baseline and ablations
-now, and "unseen question" splits are a natural distribution shift.
+biggest risk (spec §11, §21). SAF + Mohler provide 4,279 in-distribution + 975 unseen-question
+shifted university CS answers immediately, plus double-rater marks in Mohler and human feedback in SAF.
 
-**Trade-off:** Public data is mostly typed text with question-level (not criterion-level) scores, so
-the multimodal and criterion parts need a smaller, separately described subset. The report must say so.
+**Trade-off:** Public data is typed text with question-level holistic (`C1`) scores, so
+the multimodal and criterion parts need a smaller, separately described subset in Phase 3.
 
 **Revisit if:** a large GIKI dataset becomes available early.
 
@@ -81,3 +83,20 @@ Accepted · 2026-12-01
 **Decision:** "One sample" for the ≤ 100 ms target = one preprocessed answer × criterion forward pass,
 batch size 1, on CPU and on the Colab GPU. PDF rendering, OCR, and LLM calls are timed and reported
 separately.
+
+## D6: Siamese frozen pretrained encoders + trainable fusion/head on CPU
+Accepted · 2026-12-03
+
+**Decision:** Encode `(question + criterion + reference)` and `student_answer` separately with frozen
+pretrained transformers (`encoding_mode: siamese`, `freeze_backbone: true`), form explicit comparison
+features `[h_ref, h_ans, |h_ref - h_ans|, h_ref * h_ans, cos(h_ref, h_ans)]`, and train the fusion
+layer + `OrdinalHead` (`lr: 1.0e-3`, `epochs: 25`, `patience: 6`) using cached backbone features.
+
+**Why (AI341 compute & reproducibility requirements):** Full 6-layer MiniLM fine-tuning on a 4-thread
+CPU took 9.3 hours for a single run (`baseline_minilm seed=0`, `val_qwk=0.0571`) and would require ~4–5
+days for 15 ablation runs. Freezing the pretrained encoders reduces all 16 runs to ~15–20 minutes on CPU,
+and separating reference vs. answer embeddings raised validation QWK from `0.0571` to `0.2723` in
+controlled validation probing.
+
+**Trade-off:** Backbone weights are not domain-adapted. End-to-end fine-tuning remains available by
+setting `freeze_backbone: false` on a GPU.

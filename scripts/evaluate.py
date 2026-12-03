@@ -3,7 +3,11 @@
 Usage: python scripts/evaluate.py --run experiments/results/<run_id> [--split test|shifted]
 """
 
+from __future__ import annotations
+
 import argparse
+
+from gradeai.training.train import evaluate_run
 
 
 def main() -> None:
@@ -11,9 +15,7 @@ def main() -> None:
     parser.add_argument("--run", required=True)
     parser.add_argument("--split", default="test", choices=["val", "test", "shifted"])
     args = parser.parse_args()
-    # TODO (Phase 2): load model + config from run dir, predict, gradeai.evaluation.metrics.all_metrics,
-    # write metrics_<split>.json. For 'shifted' use gradeai.data.shifted.load_shifted_test(purpose=...).
-    raise NotImplementedError(f"evaluation not implemented yet ({args.run}, {args.split})")
+    evaluate_run(args.run, split=args.split)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,21 @@
+{
+  "final_run_id": "ablation2_text_image_seed1_20261203-032721",
+  "temperature": 3.2038,
+  "ece_val_before": 0.264,
+  "ece_val_after": 0.0603,
+  "threshold": 0.6422,
+  "val_coverage": 0.1338,
+  "val_risk": 0.4286,
+  "shifted_ece_after_T": 0.0724,
+  "shifted_high_cost_recall": 0.9451,
+  "shifted_metrics": {
+    "qwk": 0.17114093959731547,
+    "macro_f1": 0.263101279175072,
+    "macro_recall": 0.26327877249150594,
+    "accuracy": 0.5241025641025641,
+    "mae": 0.6902297366735263,
+    "rmse": 1.0332969298431658,
+    "pearson": 0.8320344826520255,
+    "ece": 0.2584654680887858
+  }
+}
