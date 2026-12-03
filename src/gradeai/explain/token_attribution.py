@@ -20,6 +20,11 @@ def explain_text_tokens(
     tokenizer=None,
     target_class: int | None = None,
     n_steps: int = 16,
+    ref_input_ids: torch.Tensor | None = None,
+    ref_attention_mask: torch.Tensor | None = None,
+    ref_token_type_ids: torch.Tensor | None = None,
+    images: torch.Tensor | None = None,
+    has_image: torch.Tensor | None = None,
 ) -> dict[str, Any]:
     """Compute per-token Integrated Gradients attributions for a single example (B=1)."""
     model.eval()
@@ -27,14 +32,57 @@ def explain_text_tokens(
     ids = input_ids.to(device)
     mask = attention_mask.to(device)
     ttype = token_type_ids.to(device) if token_type_ids is not None else None
+    r_ids = ref_input_ids.to(device) if ref_input_ids is not None else None
+    r_mask = ref_attention_mask.to(device) if ref_attention_mask is not None else None
+    r_ttype = ref_token_type_ids.to(device) if ref_token_type_ids is not None else None
+    imgs = images.to(device) if images is not None else None
+    has_img = has_image.to(device) if has_image is not None else None
 
     with torch.no_grad():
-        logits = model(input_ids=ids, attention_mask=mask, token_type_ids=ttype)
+        logits = model(
+            input_ids=ids,
+            attention_mask=mask,
+            token_type_ids=ttype,
+            ref_input_ids=r_ids,
+            ref_attention_mask=r_mask,
+            ref_token_type_ids=r_ttype,
+            images=imgs,
+            has_image=has_img,
+        )
         pred_class = int(torch.argmax(logits, dim=-1).item())
     target = pred_class if target_class is None else int(target_class)
 
+    is_siamese = getattr(model.text_encoder, "encoding_mode", "cross_encoder") == "siamese"
+    if is_siamese:
+        with torch.no_grad():
+            if r_ids is not None and r_mask is not None:
+                h_ref_cached = model.text_encoder.encode_one(r_ids, r_mask, r_ttype)
+            else:
+                h_ref_cached = None
+            if model.visual_encoder is not None and imgs is not None:
+                h_vis_cached = model.visual_encoder(imgs)
+            else:
+                h_vis_cached = None
+
     def _forward_fn(inp_ids: torch.Tensor, attn_mask: torch.Tensor) -> torch.Tensor:
-        return model(input_ids=inp_ids, attention_mask=attn_mask, token_type_ids=ttype)
+        bs = inp_ids.size(0)
+        ttype_b = ttype.expand(bs, -1) if ttype is not None else None
+        if is_siamese:
+            h_ans = model.text_encoder.encode_one(inp_ids, attn_mask, ttype_b)
+            h_ref_b = h_ref_cached.expand(bs, -1) if h_ref_cached is not None else h_ans
+            h_text = model.text_encoder.combine_siamese(h_ref_b, h_ans)
+            h_vis_b = h_vis_cached.expand(bs, *h_vis_cached.shape[1:]) if h_vis_cached is not None else None
+            has_b = has_img.expand(bs) if has_img is not None else None
+            return model.forward_from_features(h_text=h_text, h_vis=h_vis_b, has_image=has_b)
+        imgs_b = imgs.expand(bs, *imgs.shape[1:]) if imgs is not None else None
+        has_b = has_img.expand(bs) if has_img is not None else None
+        return model(
+            input_ids=inp_ids,
+            attention_mask=attn_mask,
+            token_type_ids=ttype_b,
+            images=imgs_b,
+            has_image=has_b,
+        )
 
     emb_layer = model.text_encoder.backbone.embeddings
     lig = LayerIntegratedGradients(_forward_fn, emb_layer)

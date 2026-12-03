@@ -39,6 +39,19 @@ class GraderModel(nn.Module):
         self.head = head
         self.head_type = head_type
 
+    def forward_from_features(
+        self,
+        h_text: torch.Tensor,
+        h_vis: torch.Tensor | None = None,
+        has_image: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Run fusion + scoring head directly on pre-extracted encoder features."""
+        if self.fusion is None:
+            h_fused = h_text
+        else:
+            h_fused = self.fusion(h_text, h_vis, has_image=has_image)
+        return self.head(h_fused)
+
     def forward(
         self,
         input_ids: torch.Tensor,
@@ -46,33 +59,40 @@ class GraderModel(nn.Module):
         token_type_ids: torch.Tensor | None = None,
         images: torch.Tensor | None = None,
         has_image: torch.Tensor | None = None,
+        ref_input_ids: torch.Tensor | None = None,
+        ref_attention_mask: torch.Tensor | None = None,
+        ref_token_type_ids: torch.Tensor | None = None,
     ) -> torch.Tensor:
         h_text = self.text_encoder(
             input_ids=input_ids,
             attention_mask=attention_mask,
             token_type_ids=token_type_ids,
+            ref_input_ids=ref_input_ids,
+            ref_attention_mask=ref_attention_mask,
+            ref_token_type_ids=ref_token_type_ids,
         )
 
         if self.visual_encoder is None or self.fusion is None:
-            h_fused = h_text
+            h_vis = None
+        elif images is None:
+            h_vis = None
+        elif self.fusion_type == "attention":
+            h_vis = self.visual_encoder.forward_spatial(images)
         else:
-            if images is None:
-                h_vis = None
-            elif self.fusion_type == "attention":
-                h_vis = self.visual_encoder.forward_spatial(images)
-            else:
-                h_vis = self.visual_encoder(images)
-            h_fused = self.fusion(h_text, h_vis, has_image=has_image)
+            h_vis = self.visual_encoder(images)
 
-        return self.head(h_fused)
+        return self.forward_from_features(h_text, h_vis, has_image=has_image)
 
 
 def build_model(cfg: dict[str, Any]) -> GraderModel:
     """Construct GraderModel from a resolved experiment configuration dictionary."""
     mcfg = cfg["model"]
+    freeze_bb = bool(mcfg.get("freeze_backbone", False))
     text_encoder = TextEncoder(
         model_name=mcfg["text_encoder"],
         freeze_backbone_layers=int(mcfg.get("freeze_backbone_layers", 0)),
+        freeze_backbone=freeze_bb,
+        encoding_mode=str(mcfg.get("encoding_mode", "cross_encoder")),
     )
 
     use_image = bool(mcfg.get("use_image", False))
@@ -84,18 +104,22 @@ def build_model(cfg: dict[str, Any]) -> GraderModel:
 
     if use_image:
         visual_encoder = VisualEncoder(pretrained=bool(mcfg.get("visual_pretrained", True)))
+        if freeze_bb:
+            for p in visual_encoder.parameters():
+                p.requires_grad = False
+        fusion_out_dim = min(text_encoder.output_dim, 256)
         if fusion_type == "concat":
             fusion = ConcatFusion(
                 text_dim=text_encoder.output_dim,
                 visual_dim=visual_encoder.output_dim,
-                out_dim=text_encoder.output_dim,
+                out_dim=fusion_out_dim,
                 dropout=dropout,
             )
         elif fusion_type == "attention":
             fusion = AttentionFusion(
                 text_dim=text_encoder.output_dim,
                 visual_dim=visual_encoder.output_dim,
-                out_dim=text_encoder.output_dim,
+                out_dim=fusion_out_dim,
                 dropout=dropout,
             )
         else:
@@ -148,7 +172,6 @@ def load_checkpoint(run_dir: str | Path, device: str | torch.device = "cpu") -> 
     run_path = Path(run_dir)
     with open(run_path / "config.yaml", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    # When loading trained weights, avoid re-downloading ImageNet weights if offline.
     cfg_build = {**cfg, "model": {**cfg["model"], "visual_pretrained": False}}
     model = build_model(cfg_build)
     state = torch.load(run_path / "model.pt", map_location=device, weights_only=True)

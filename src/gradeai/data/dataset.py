@@ -70,40 +70,74 @@ class GradingDataset(Dataset):
             "human_marks": self.human_marks[idx],
         }
         if self.use_image:
-            img_path = _resolve_image_path(self.image_paths[idx])
-            item["image_path"] = img_path
+            item["image_path"] = _resolve_image_path(self.image_paths[idx])
         return item
 
 
 class GradingCollator:
-    """Dynamic-padding tokenizer + optional image collator."""
+    """Dynamic-padding tokenizer + optional image collator supporting cross_encoder & siamese modes."""
 
-    def __init__(self, tokenizer, max_length: int = 256, use_image: bool = False, image_size: int = 224) -> None:
+    def __init__(
+        self,
+        tokenizer,
+        max_length: int = 160,
+        use_image: bool = False,
+        image_size: int = 224,
+        encoding_mode: str = "cross_encoder",
+    ) -> None:
         self.tokenizer = tokenizer
         self.max_length = max_length
         self.use_image = use_image
         self.image_size = image_size
+        self.encoding_mode = encoding_mode
 
     def __call__(self, batch: list[dict[str, Any]]) -> dict[str, Any]:
         texts_a = [b["text_a"] for b in batch]
         texts_b = [b["text_b"] for b in batch]
-        enc = self.tokenizer(
-            texts_a,
-            texts_b,
-            padding=True,
-            truncation=True,
-            max_length=self.max_length,
-            return_tensors="pt",
-        )
-        out: dict[str, Any] = {
-            "input_ids": enc["input_ids"],
-            "attention_mask": enc["attention_mask"],
-            "token_type_ids": enc.get("token_type_ids"),
-            "labels": torch.tensor([b["label"] for b in batch], dtype=torch.long),
-            "max_marks": torch.tensor([b["max_marks"] for b in batch], dtype=torch.float32),
-            "human_marks": torch.tensor([b["human_marks"] for b in batch], dtype=torch.float32),
-            "example_ids": [b["example_id"] for b in batch],
-        }
+
+        if self.encoding_mode == "siamese":
+            enc_ans = self.tokenizer(
+                texts_b,
+                padding=True,
+                truncation=True,
+                max_length=self.max_length,
+                return_tensors="pt",
+            )
+            enc_ref = self.tokenizer(
+                texts_a,
+                padding=True,
+                truncation=True,
+                max_length=self.max_length,
+                return_tensors="pt",
+            )
+            out: dict[str, Any] = {
+                "input_ids": enc_ans["input_ids"],
+                "attention_mask": enc_ans["attention_mask"],
+                "token_type_ids": enc_ans.get("token_type_ids"),
+                "ref_input_ids": enc_ref["input_ids"],
+                "ref_attention_mask": enc_ref["attention_mask"],
+                "ref_token_type_ids": enc_ref.get("token_type_ids"),
+            }
+        else:
+            enc = self.tokenizer(
+                texts_a,
+                texts_b,
+                padding=True,
+                truncation=True,
+                max_length=self.max_length,
+                return_tensors="pt",
+            )
+            out = {
+                "input_ids": enc["input_ids"],
+                "attention_mask": enc["attention_mask"],
+                "token_type_ids": enc.get("token_type_ids"),
+            }
+
+        out["labels"] = torch.tensor([b["label"] for b in batch], dtype=torch.long)
+        out["max_marks"] = torch.tensor([b["max_marks"] for b in batch], dtype=torch.float32)
+        out["human_marks"] = torch.tensor([b["human_marks"] for b in batch], dtype=torch.float32)
+        out["example_ids"] = [b["example_id"] for b in batch]
+
         if self.use_image:
             imgs = []
             has_img = []

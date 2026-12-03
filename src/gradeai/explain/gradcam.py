@@ -18,6 +18,9 @@ def compute_gradcam(
     image_tensor: torch.Tensor,
     token_type_ids: torch.Tensor | None = None,
     target_class: int | None = None,
+    ref_input_ids: torch.Tensor | None = None,
+    ref_attention_mask: torch.Tensor | None = None,
+    ref_token_type_ids: torch.Tensor | None = None,
 ) -> np.ndarray:
     """Compute normalized (H, W) Grad-CAM heatmap in [0, 1] for a single image crop (B=1)."""
     if model.visual_encoder is None:
@@ -28,9 +31,13 @@ def compute_gradcam(
     ids = input_ids.to(device)
     mask = attention_mask.to(device)
     ttype = token_type_ids.to(device) if token_type_ids is not None else None
+    r_ids = ref_input_ids.to(device) if ref_input_ids is not None else None
+    r_mask = ref_attention_mask.to(device) if ref_attention_mask is not None else None
+    r_ttype = ref_token_type_ids.to(device) if ref_token_type_ids is not None else None
     img = image_tensor.to(device)
     if img.dim() == 3:
         img = img.unsqueeze(0)
+    img = img.clone().detach().requires_grad_(True)
 
     activations: list[torch.Tensor] = []
     gradients: list[torch.Tensor] = []
@@ -38,12 +45,9 @@ def compute_gradcam(
 
     def _fwd_hook(_mod, _inp, out):
         activations.append(out)
-
-    def _bwd_hook(_mod, _grad_in, grad_out):
-        gradients.append(grad_out[0])
+        out.register_hook(lambda g: gradients.append(g))
 
     h_fwd = target_layer.register_forward_hook(_fwd_hook)
-    h_bwd = target_layer.register_full_backward_hook(_bwd_hook)
     try:
         model.zero_grad()
         has_img = torch.tensor([True], dtype=torch.bool, device=device)
@@ -51,6 +55,9 @@ def compute_gradcam(
             input_ids=ids,
             attention_mask=mask,
             token_type_ids=ttype,
+            ref_input_ids=r_ids,
+            ref_attention_mask=r_mask,
+            ref_token_type_ids=r_ttype,
             images=img,
             has_image=has_img,
         )
@@ -59,7 +66,6 @@ def compute_gradcam(
         score.backward()
     finally:
         h_fwd.remove()
-        h_bwd.remove()
 
     act = activations[0].detach()[0]   # (C, h, w)
     grad = gradients[0].detach()[0]    # (C, h, w)

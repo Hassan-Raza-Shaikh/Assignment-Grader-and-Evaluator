@@ -7,33 +7,59 @@ Do not claim general diagram understanding: evaluate on the documented subset on
 
 from __future__ import annotations
 
+import importlib.util
+import sys
+import types
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn as nn
 from PIL import Image
-from torchvision import models, transforms
 
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)[:, None, None]
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)[:, None, None]
 
 
-def build_image_transform(image_size: int = 224) -> transforms.Compose:
+def preprocess_pil_image(img: Image.Image, image_size: int = 224) -> torch.Tensor:
     """Shared deterministic image preprocessing for both training/eval and the Streamlit app."""
-    return transforms.Compose(
-        [
-            transforms.Resize((image_size, image_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
-        ]
-    )
+    resized = img.convert("RGB").resize((image_size, image_size), Image.BILINEAR)
+    arr = np.asarray(resized, dtype=np.float32) / 255.0
+    chw = np.transpose(arr, (2, 0, 1))
+    normed = (chw - IMAGENET_MEAN) / IMAGENET_STD
+    return torch.from_numpy(normed.copy())
 
 
 def load_image_tensor(path: str | Path, image_size: int = 224) -> torch.Tensor:
     """Load an image file as a normalized (3, H, W) tensor."""
     with Image.open(path) as img:
-        rgb = img.convert("RGB")
-        return build_image_transform(image_size)(rgb)
+        return preprocess_pil_image(img, image_size=image_size)
+
+
+def _import_mobilenet_v3_small():
+    """Import mobilenet_v3_small even if torchvision's C++ _C extension is blocked on Windows."""
+    if sys.modules.get("torchvision") is not None:
+        from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
+        return mobilenet_v3_small, MobileNet_V3_Small_Weights
+
+    # Temporarily expose torchvision.models pure-Python submodules without running torchvision/__init__.py
+    spec = importlib.util.find_spec("torchvision")
+    if spec is None or not spec.submodule_search_locations:
+        # Look up sibling site-packages directory via torch.__file__
+        tv_dir = Path(torch.__file__).resolve().parents[1] / "torchvision"
+    else:
+        tv_dir = Path(next(iter(spec.submodule_search_locations)))
+
+    pkg = types.ModuleType("torchvision")
+    pkg.__path__ = [str(tv_dir)]
+    sys.modules["torchvision"] = pkg
+    try:
+        from torchvision.models.mobilenetv3 import MobileNet_V3_Small_Weights, mobilenet_v3_small
+        return mobilenet_v3_small, MobileNet_V3_Small_Weights
+    finally:
+        for k in [m for m in list(sys.modules) if m == "torchvision" or m.startswith("torchvision.")]:
+            sys.modules.pop(k, None)
+        sys.modules["torchvision"] = None  # type: ignore[assignment]
 
 
 class VisualEncoder(nn.Module):
@@ -41,8 +67,9 @@ class VisualEncoder(nn.Module):
 
     def __init__(self, pretrained: bool = True) -> None:
         super().__init__()
-        weights = models.MobileNet_V3_Small_Weights.DEFAULT if pretrained else None
-        backbone = models.mobilenet_v3_small(weights=weights)
+        mobilenet_v3_small, MobileNet_V3_Small_Weights = _import_mobilenet_v3_small()
+        weights = MobileNet_V3_Small_Weights.DEFAULT if pretrained else None
+        backbone = mobilenet_v3_small(weights=weights)
         self.features = backbone.features
         self.pool = nn.AdaptiveAvgPool2d((1, 1))
         self.output_dim = 576

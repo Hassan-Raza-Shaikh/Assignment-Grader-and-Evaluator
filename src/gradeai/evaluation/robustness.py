@@ -170,9 +170,10 @@ def run_perturbation_suite(
     bs = int(cfg["train"]["batch_size"])
     num_levels = int(cfg["data"]["num_levels"])
     use_image = bool(cfg["model"].get("use_image", False))
+    encoding_mode = str(cfg["model"].get("encoding_mode", "cross_encoder"))
 
     clean_m, _ = predict_dataframe(
-        model, df, tokenizer, max_length=max_len, batch_size=bs, device=device, num_levels=num_levels, use_image=use_image
+        model, df, tokenizer, max_length=max_len, batch_size=bs, device=device, num_levels=num_levels, use_image=use_image, encoding_mode=encoding_mode
     )
     suite: list[tuple[str, float]] = [
         ("ocr_noise", 0.08),
@@ -187,7 +188,7 @@ def run_perturbation_suite(
     for kind, sev in suite:
         p_df = apply_perturbation_df(df, kind=kind, severity=sev, seed=0, paraphrase_map=paraphrase_map)
         m, _ = predict_dataframe(
-            model, p_df, tokenizer, max_length=max_len, batch_size=bs, device=device, num_levels=num_levels, use_image=use_image
+            model, p_df, tokenizer, max_length=max_len, batch_size=bs, device=device, num_levels=num_levels, use_image=use_image, encoding_mode=encoding_mode
         )
         records.append(
             {

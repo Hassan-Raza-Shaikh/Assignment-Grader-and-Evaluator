@@ -86,6 +86,22 @@ def get_latest_rubric(assignment_id: int) -> dict[str, Any] | None:
         return rv.rubric_json if rv is not None else None
 
 
+def get_trust_defaults() -> dict[str, Any]:
+    """Load calibrated temperature, confidence threshold, and winning run_id if available."""
+    trust_path = RESULTS_DIR / "summary" / "trust_summary.json"
+    if not trust_path.exists():
+        return {"final_run_id": None, "temperature": 1.0, "threshold": 0.70}
+    try:
+        data = json.loads(trust_path.read_text(encoding="utf-8"))
+        return {
+            "final_run_id": data.get("final_run_id"),
+            "temperature": float(data.get("temperature", 1.0)),
+            "threshold": float(data.get("threshold", 0.70)),
+        }
+    except Exception:
+        return {"final_run_id": None, "temperature": 1.0, "threshold": 0.70}
+
+
 def list_trained_runs() -> list[str]:
     if not RESULTS_DIR.exists():
         return []
@@ -93,6 +109,9 @@ def list_trained_runs() -> list[str]:
     for p in sorted(RESULTS_DIR.iterdir()):
         if p.is_dir() and (p / "model.pt").exists() and (p / "config.yaml").exists():
             runs.append(str(p))
+    final_id = get_trust_defaults().get("final_run_id")
+    if final_id:
+        runs.sort(key=lambda r: (0 if Path(r).name == final_id else 1, r))
     return runs
 
 

@@ -1,7 +1,7 @@
 """Loss functions (spec §12.3).
 
 - cross_entropy: standard ordinal-as-classification loss.
-- weighted_cross_entropy: inverse-frequency class weights computed on the train split only (ablation 4).
+- weighted_cross_entropy: balanced inverse-frequency class weights from the train split only (ablation 4).
 - mse: mean squared error for the normalised regression head.
 """
 
@@ -12,12 +12,12 @@ import torch
 import torch.nn as nn
 
 
-def compute_class_weights(train_levels, num_levels: int) -> torch.Tensor:
-    """Compute smoothed inverse-frequency weights from training-split levels only."""
+def compute_class_weights(train_levels, num_levels: int, max_weight: float = 10.0) -> torch.Tensor:
+    """Compute balanced inverse-frequency weights from training-split levels only."""
     counts = np.bincount(np.asarray(train_levels, dtype=int), minlength=num_levels).astype(float)
-    # Clamp zero counts to 1 to avoid division by zero; square-root dampening prevents extreme gradients.
     counts = np.maximum(counts, 1.0)
-    raw = (counts.sum() / (num_levels * counts)) ** 0.5
+    raw = counts.sum() / (num_levels * counts)
+    raw = np.clip(raw, 0.1, max_weight)
     raw = raw / raw.mean()
     return torch.tensor(raw, dtype=torch.float32)
 

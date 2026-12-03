@@ -68,6 +68,7 @@ class GradingEngine:
         self.device = torch.device(device)
         self.max_length = int(cfg["model"]["max_length"])
         self.use_image = bool(cfg["model"].get("use_image", False))
+        self.encoding_mode = str(cfg["model"].get("encoding_mode", "cross_encoder"))
 
     @classmethod
     def from_run_dir(
@@ -147,14 +148,18 @@ class GradingEngine:
                 "answer_text": ans_text or "[EMPTY ANSWER]",
             }
             text_a, text_b = format_prompt_pair(row_stub)
-            enc = self.tokenizer(
-                [text_a],
-                [text_b],
-                padding=True,
-                truncation=True,
-                max_length=self.max_length,
-                return_tensors="pt",
-            )
+            if self.encoding_mode == "siamese":
+                enc = self.tokenizer(
+                    [text_b], padding=True, truncation=True, max_length=self.max_length, return_tensors="pt"
+                )
+                enc_ref = self.tokenizer(
+                    [text_a], padding=True, truncation=True, max_length=self.max_length, return_tensors="pt"
+                )
+            else:
+                enc = self.tokenizer(
+                    [text_a], [text_b], padding=True, truncation=True, max_length=self.max_length, return_tensors="pt"
+                )
+                enc_ref = None
             images_t = None
             has_img_t = None
             if self.use_image:
@@ -171,6 +176,9 @@ class GradingEngine:
                 token_type_ids=enc["token_type_ids"].to(self.device) if "token_type_ids" in enc else None,
                 images=images_t,
                 has_image=has_img_t,
+                ref_input_ids=enc_ref["input_ids"].to(self.device) if enc_ref is not None else None,
+                ref_attention_mask=enc_ref["attention_mask"].to(self.device) if enc_ref is not None else None,
+                ref_token_type_ids=enc_ref["token_type_ids"].to(self.device) if (enc_ref is not None and "token_type_ids" in enc_ref) else None,
             )
 
             if self.model.head_type == "ordinal":

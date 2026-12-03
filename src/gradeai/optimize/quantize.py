@@ -54,18 +54,17 @@ def benchmark_quantization(
     batch_size = int(cfg["train"]["batch_size"])
     num_levels = int(cfg["data"]["num_levels"])
     use_image = bool(cfg["model"].get("use_image", False))
+    encoding_mode = str(cfg["model"].get("encoding_mode", "cross_encoder"))
 
-    collator = GradingCollator(tokenizer=tokenizer, max_length=max_length, use_image=use_image)
+    collator = GradingCollator(tokenizer=tokenizer, max_length=max_length, use_image=use_image, encoding_mode=encoding_mode)
     sample_pair = collator([GradingDataset(eval_df, use_image=use_image)[0]])
     sample_inputs = {"input_ids": sample_pair["input_ids"], "attention_mask": sample_pair["attention_mask"]}
-    if sample_pair["token_type_ids"] is not None:
-        sample_inputs["token_type_ids"] = sample_pair["token_type_ids"]
-    if "images" in sample_pair:
-        sample_inputs["images"] = sample_pair["images"]
-        sample_inputs["has_image"] = sample_pair["has_image"]
+    for opt_k in ("token_type_ids", "ref_input_ids", "ref_attention_mask", "ref_token_type_ids", "images", "has_image"):
+        if sample_pair.get(opt_k) is not None:
+            sample_inputs[opt_k] = sample_pair[opt_k]
 
     fp32_metrics, _ = predict_dataframe(
-        fp32_model, eval_df, tokenizer, max_length=max_length, batch_size=batch_size, device="cpu", num_levels=num_levels, use_image=use_image
+        fp32_model, eval_df, tokenizer, max_length=max_length, batch_size=batch_size, device="cpu", num_levels=num_levels, use_image=use_image, encoding_mode=encoding_mode
     )
     fp32_latency = time_per_sample(fp32_model, sample_inputs, device="cpu", n_warmup=5, n_runs=n_runs)
     fp32_size = model_size_mb(run_path / "model.pt")
@@ -76,7 +75,7 @@ def benchmark_quantization(
     int8_size = model_size_mb(int8_path)
     int8_latency = time_per_sample(int8_model, sample_inputs, device="cpu", n_warmup=5, n_runs=n_runs)
     int8_metrics, int8_preds = predict_dataframe(
-        int8_model, eval_df, tokenizer, max_length=max_length, batch_size=batch_size, device="cpu", num_levels=num_levels, use_image=use_image
+        int8_model, eval_df, tokenizer, max_length=max_length, batch_size=batch_size, device="cpu", num_levels=num_levels, use_image=use_image, encoding_mode=encoding_mode
     )
     int8_preds.to_csv(run_path / f"predictions_{split}_int8.csv", index=False)
 

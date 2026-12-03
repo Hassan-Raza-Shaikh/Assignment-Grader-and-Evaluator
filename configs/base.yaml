@@ -8,21 +8,24 @@ data:
   num_levels: 5                      # ordinal score levels (DECISIONS D3)
 
 model:
-  text_encoder: sentence-transformers/all-MiniLM-L6-v2   # verify licence + param count before use
-  max_length: 256
+  text_encoder: sentence-transformers/all-MiniLM-L6-v2   # Apache-2.0, 22.71M params
+  encoding_mode: siamese             # siamese | cross_encoder (DECISIONS D6)
+  freeze_backbone: true              # freeze pretrained encoders for CPU compute budget (DECISIONS D6)
+  max_length: 160
   use_image: false
   visual_encoder: mobilenet_v3_small
   fusion: concat                     # concat | attention
   head: ordinal                      # ordinal | regression
-  dropout: 0.1
+  head_hidden_dim: 256
+  dropout: 0.25
 
 train:
-  epochs: 10
-  batch_size: 32
-  lr: 2.0e-5
+  epochs: 25
+  batch_size: 64
+  lr: 1.0e-3
   weight_decay: 0.01
   loss: cross_entropy                # cross_entropy | weighted_cross_entropy | mse
-  early_stopping_patience: 3         # monitored on validation only
+  early_stopping_patience: 6         # monitored on validation only
   seeds: [0, 1, 2]
 
 eval:

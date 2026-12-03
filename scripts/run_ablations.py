@@ -109,14 +109,26 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", default="all", choices=["all", "aggregate"])
     parser.add_argument("--configs", nargs="*", default=EXPERIMENT_CONFIGS)
+    parser.add_argument("--resume", action="store_true", help="Skip (name, seed) runs that already have metrics_test.json.")
     args = parser.parse_args()
+
+    completed: set[tuple[str, int]] = set()
+    if args.resume:
+        prev = collect_latest_runs(RESULTS_DIR)
+        if not prev.empty:
+            completed = set(zip(prev["name"].astype(str), prev["seed"].astype(int)))
 
     if args.mode == "all":
         for cfg_rel in args.configs:
             cfg = load_config(cfg_rel)
+            run_name = str(cfg.get("name", Path(cfg_rel).stem))
             for seed in cfg["train"]["seeds"]:
+                if (run_name, int(seed)) in completed:
+                    print(f"[resume] Skipping already completed run: {run_name} seed={seed}", flush=True)
+                    continue
                 run_dir = train(cfg, seed=int(seed))
                 evaluate_run(run_dir, split="test")
+                aggregate_ablations(RESULTS_DIR)
 
     raw_out, fmt_out = aggregate_ablations(RESULTS_DIR)
     print(fmt_out.to_string(index=False))

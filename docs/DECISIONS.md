@@ -83,3 +83,20 @@ Accepted · 2026-12-01
 **Decision:** "One sample" for the ≤ 100 ms target = one preprocessed answer × criterion forward pass,
 batch size 1, on CPU and on the Colab GPU. PDF rendering, OCR, and LLM calls are timed and reported
 separately.
+
+## D6: Siamese frozen pretrained encoders + trainable fusion/head on CPU
+Accepted · 2026-12-03
+
+**Decision:** Encode `(question + criterion + reference)` and `student_answer` separately with frozen
+pretrained transformers (`encoding_mode: siamese`, `freeze_backbone: true`), form explicit comparison
+features `[h_ref, h_ans, |h_ref - h_ans|, h_ref * h_ans, cos(h_ref, h_ans)]`, and train the fusion
+layer + `OrdinalHead` (`lr: 1.0e-3`, `epochs: 25`, `patience: 6`) using cached backbone features.
+
+**Why (AI341 compute & reproducibility requirements):** Full 6-layer MiniLM fine-tuning on a 4-thread
+CPU took 9.3 hours for a single run (`baseline_minilm seed=0`, `val_qwk=0.0571`) and would require ~4–5
+days for 15 ablation runs. Freezing the pretrained encoders reduces all 16 runs to ~15–20 minutes on CPU,
+and separating reference vs. answer embeddings raised validation QWK from `0.0571` to `0.2723` in
+controlled validation probing.
+
+**Trade-off:** Backbone weights are not domain-adapted. End-to-end fine-tuning remains available by
+setting `freeze_backbone: false` on a GPU.

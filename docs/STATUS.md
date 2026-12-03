@@ -8,7 +8,7 @@ Update this file at the end of every working session. Tick items, add a session 
 
 ## Next up
 
-→ **Phase 7: Technical report, model card, clean-clone check & viva prep (after running Colab GPU experiments in `notebooks/02`, `03`, `04`).** Phase 6 prototype & document pipeline are complete and tested.
+→ **Phase 7: Technical report (≤ 12 pages), model card, clean-clone reproducibility check, and viva prep.** All local training, 3-seed ablations, INT8 quantization, TinyBERT distillation, calibration/robustness, and single-shot locked shifted evaluation are complete.
 
 ## Open questions for the team (blocking or near-blocking)
 
@@ -44,8 +44,8 @@ Update this file at the end of every working session. Tick items, add a session 
 - [x] `models/text_encoder.py` (MiniLM) + `models/scoring_head.py` (ordinal head) + `models/grader.py`
 - [x] `training/train.py` loop with early stopping on validation + `training/losses.py`
 - [x] `scripts/train.py` / `scripts/evaluate.py` write results to `experiments/results/<run_id>/`
-- [ ] Baseline in-distribution metrics (QWK, MAE, macro-F1, ECE), 3 seeds (ready to run on Colab GPU via `notebooks/02_baseline_training.ipynb` or locally on CPU)
-- [x] Latency + parameter count measured (`evaluation/latency.py`: 22.76M params; 46.79 ms median CPU latency at seq_len=256)
+- [x] Baseline in-distribution metrics (3 seeds, D6 siamese frozen backbone): `baseline_minilm` `qwk=0.1431 ± 0.0259`, `macro_f1=0.1974 ± 0.0205`, `mae=0.5424 ± 0.0118`, `ece=0.0684 ± 0.0224` (see `experiments/results/summary/ablations_formatted.csv`)
+- [x] Latency + parameter count measured (`23,108,229` total params, `88.19 MB`, `61.57 ± 4.93 ms` CPU median latency across 3 seeds)
 
 ## Phase 3: Multimodal + verifiers (8 – 10 Dec)
 
@@ -60,16 +60,16 @@ Update this file at the end of every working session. Tick items, add a session 
 - [x] Efficiency 1 code: dynamic INT8 quantization (`optimize/quantize.py`)
 - [x] Efficiency 2 code: knowledge distillation into TinyBERT student (`optimize/distill.py` + `configs/experiments/distill_tinybert.yaml`)
 - [x] Pareto plot utility (`optimize/pareto.py`) + Colab notebook (`notebooks/03_ablations_and_efficiency.ipynb`)
-- [ ] Run ablations 1–4 (× 3 seeds) + INT8 + distillation on Colab GPU and commit `summary/ablations.csv` & `pareto_tradeoff.png`
+- [x] Run ablations 1–4 (× 3 seeds) + INT8 + distillation locally on CPU (D6 feature caching) and save `summary/ablations.csv` & `pareto_tradeoff.png` (winning teacher: `ablation2_text_image_seed1_20261203-032721`, `val_qwk=0.1941`, `test_qwk=0.1495`; INT8 `60.18 MB` / `46.90 ms` / `qwk=0.2073`; distilled TinyBERT `56.00 MB` / `38.69 ms` / `qwk=0.1025`)
 
 ## Phase 5: Trust and robustness (13 – 14 Dec)
 
-- [x] Temperature scaling (`evaluation/calibration.py`), reliability diagram & ECE helpers (ready to fit on val logits)
-- [x] Rejection threshold (`choose_threshold`, `grading/review_policy.py`) & risk–coverage curve helper
-- [x] Perturbation suite (`evaluation/robustness.py`): OCR noise, stored paraphrase, truncation, blur/compression, modality removal
-- [ ] Shifted test evaluation (**once**) with the final chosen model (`notebooks/04_trust_and_shifted_eval.ipynb` ready)
-- [x] Token attribution (`explain/token_attribution.py`) + Grad-CAM (`explain/gradcam.py`)
-- [ ] Five failure cases documented in `reports/failure_cases.md` (structured template ready; populate from real predictions)
+- [x] Temperature scaling (`T=3.2038`, val ECE `0.2640 -> 0.0603`), reliability diagram & ECE (`summary/reliability_diagram.png`)
+- [x] Rejection threshold (`threshold=0.6422`, val coverage `0.1338`, val risk `0.4286`) & risk–coverage curve (`summary/risk_coverage.png`)
+- [x] Perturbation suite (`summary/robustness.csv`): `clean=0.1495`, `ocr_noise(0.08)=0.1103`, `truncation(0.5)=0.1011`, `blur(2.0)=0.1271`, `jpeg(15)=0.1495`, `modality_removal(1.0)=0.1358`
+- [x] Shifted test evaluation (**once**) with `ablation2_text_image_seed1_20261203-032721` (`shifted qwk=0.1711`, `macro_f1=0.2631`, `mae=0.6902`, `ece_after_T=0.0724`, `high_cost_recall=0.9451`)
+- [x] Token attribution (`explain/token_attribution.py`) + Grad-CAM (`explain/gradcam.py`, `summary/gradcam_example.png`)
+- [x] Six concrete failure cases documented in `reports/failure_cases.md`
 
 ## Phase 6: Prototype (15 – 16 Dec)
 
@@ -98,3 +98,5 @@ Update this file at the end of every working session. Tick items, add a session 
 | 2026-12-01 | Part 4 (Antigravity) | Implemented `optimize/quantize.py` (dynamic INT8), `optimize/distill.py` + `configs/experiments/distill_tinybert.yaml`, `optimize/pareto.py`, `scripts/run_ablations.py`, `notebooks/03_ablations_and_efficiency.ipynb`, and `tests/test_optimize_and_ablations.py`. |
 | 2026-12-01 | Part 5 (Antigravity) | Implemented `evaluation/calibration.py` (Temperature Scaling, high-cost recall, reliability & risk-coverage plots), `grading/review_policy.py`, `evaluation/robustness.py`, `explain/token_attribution.py` (Captum), `explain/gradcam.py`, `notebooks/04_trust_and_shifted_eval.ipynb`, `reports/failure_cases.md` template, and `tests/test_trust_and_explain.py`. |
 | 2026-12-01 | Part 6 (Antigravity) | Implemented `documents/{pdf_extract,ocr,assignment_parser,segmentation}.py`, `grading/{engine,rubric_generator,feedback}.py`, `db/models.py`, `reporting/{marksheet,feedback_pdf,analytics}.py`, 5-page Streamlit prototype (`app/`), synthetic demo PDFs (`sample_data/`), and `tests/test_pipeline_and_reporting.py`. |
+| 2026-12-02 | Baseline Seed 0 (Antigravity) | Added `torchvision` fallback guard in `src/gradeai/__init__.py` and `--download` in `scripts/prepare_data.py`; trained `baseline_minilm` seed 0 locally on CPU (`baseline_minilm_seed0_20261202-063415`, 33,447s, best epoch 5) and evaluated on `test` (`qwk=0.0749`, `macro_f1=0.1901`, `mae=0.5034`, `ece=0.1396`, `67.12 ms` CPU median latency). |
+| 2026-12-03 | Phases 2, 4, 5 Complete (Antigravity) | Implemented D6 Siamese frozen-encoder feature caching (`encoding_mode: siamese`), restored `torch==2.13.0+cpu` + pure-PIL MobileNetV3 preprocessing, and completed all 15 ablation/baseline runs (5 models × 3 seeds), INT8 quantization, TinyBERT distillation, Pareto plot, Temperature Scaling (`T=3.2038`), perturbation robustness suite, Grad-CAM/Captum example, 6 failure cases in `reports/failure_cases.md`, and single-shot locked `shifted` evaluation (`shifted qwk=0.1711`, `high_cost_recall=0.9451`). |
