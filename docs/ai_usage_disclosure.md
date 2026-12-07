@@ -17,3 +17,4 @@ changes code or documents.
 | 2026-12-03 | Antigravity | D6 Siamese feature-cached training/inference refactor (`dataset.py`, `text_encoder.py`, `grader.py`, `train.py`, `distill.py`, `quantize.py`, `robustness.py`, `token_attribution.py`, `gradcam.py`), Windows DLL compatibility guards (`visual_encoder.py`, `pdf_extract.py`), `scripts/run_remaining_experiments.py`, `reports/failure_cases.md` | _fill in_ |
 | 2026-12-04 | Claude Code | Apple-GPU device selection, backbone/head optimizer split, INT8 engine fix, fine-tuned config family, fine-tune experiment runner, DECISIONS D7–D8 | _fill in_ |
 | 2026-12-04 | Claude Code | `app/state.py` final-model selection, `scripts/analyze_split_gap.py`, `reports/split_gap_analysis.md` | _fill in_ |
+| 2026-12-07 | Claude Code | Override note in feedback (`db/models.py`), sandbox image check and `--pull never` (`grading/code_runner.py`), two tests | _fill in_ |

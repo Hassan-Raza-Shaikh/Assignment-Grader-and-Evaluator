@@ -93,6 +93,8 @@ def test_grading_engine_requires_approval_db_audit_and_exports(tmp_path):
 
         updated = record_override(session, ev_id, new_marks=4.0, reviewer="Dr. Khan", reason="SymPy confirmed equivalent")
         assert updated.final_marks == 4.0 and updated.ai_marks == ev.ai_marks
+        assert "Instructor review by Dr. Khan" in updated.justification
+        assert "SymPy confirmed equivalent" in updated.justification
         assert len(session.scalars(select(InstructorReview)).all()) == 1
         assert len(session.scalars(select(AuditLog)).all()) == 1
 

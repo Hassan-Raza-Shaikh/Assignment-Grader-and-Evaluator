@@ -169,6 +169,12 @@ def record_override(
     prev = float(ev.final_marks)
     ev.final_marks = max(0.0, min(float(new_marks), float(ev.max_marks)))
     ev.review_required = False
+    # The student-facing feedback must show the instructor's recorded decision, not only the
+    # model's original proposal. Appended (never replaced) so the AI's reasoning stays visible.
+    ev.justification = (
+        f"{ev.justification or ''} Instructor review by {reviewer}: final mark "
+        f"{ev.final_marks:.2f}/{float(ev.max_marks):.2f} (was {prev:.2f}). Reason: {reason}"
+    ).strip()
 
     session.add(
         InstructorReview(

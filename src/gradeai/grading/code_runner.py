@@ -69,12 +69,28 @@ def build_docker_command(sandbox_dir: Path, image: str = "python:3.11-slim") -> 
         "--pids-limit",
         "64",
         "--read-only",
+        "--pull",
+        "never",  # never fetch images at grading time; a missing image is reported instead
         "-v",
         mount,
         image,
         "python",
         "/sandbox/run_tests.py",
     ]
+
+
+def _image_missing(image: str) -> bool:
+    """True only if Docker answers that `image` is not available locally.
+
+    Without this check the first run silently pulls the image inside the grading timeout and
+    is misreported as a student timeout. Unknown outcomes return False so the run proceeds."""
+    try:
+        proc = subprocess.run(
+            ["docker", "image", "inspect", image], capture_output=True, text=True, timeout=10, check=False
+        )
+    except Exception:
+        return False
+    return getattr(proc, "returncode", 0) != 0
 
 
 def run_student_code(
@@ -97,6 +113,17 @@ def run_student_code(
             "total_count": len(test_cases),
             "results": [],
             "stderr": "Docker CLI not found on PATH.",
+            "review_required": True,
+        }
+
+    if _image_missing(image):
+        return {
+            "docker_available": True,
+            "timed_out": False,
+            "passed_count": 0,
+            "total_count": len(test_cases),
+            "results": [],
+            "stderr": f"Sandbox image '{image}' is not available locally. Run once: docker pull {image}",
             "review_required": True,
         }
 

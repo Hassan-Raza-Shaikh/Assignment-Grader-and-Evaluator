@@ -106,7 +106,7 @@ def test_math_verifier_equivalence_numeric_and_parse_error():
 def test_code_runner_docker_flags_and_timeout(tmp_path):
     cmd = build_docker_command(tmp_path)
     joined = " ".join(cmd)
-    for flag in ("--rm", "--network none", "--memory 256m", "--cpus 0.5", "--pids-limit 64", "--read-only"):
+    for flag in ("--rm", "--network none", "--memory 256m", "--cpus 0.5", "--pids-limit 64", "--read-only", "--pull never"):
         assert flag in joined
 
     with patch("gradeai.grading.code_runner.shutil.which", return_value="docker"):
@@ -120,3 +120,12 @@ def test_code_runner_docker_flags_and_timeout(tmp_path):
         with patch("gradeai.grading.code_runner.subprocess.run", return_value=fake_proc):
             res = run_student_code("def add(a, b): return a + b", [{"function": "add", "args": [1, 2], "expected": 3}])
             assert res["passed_count"] == 1 and res["total_count"] == 1 and res["review_required"] is False
+
+
+def test_code_runner_reports_missing_image():
+    missing = subprocess.CompletedProcess(["docker"], returncode=1, stdout="", stderr="No such image")
+    with patch("gradeai.grading.code_runner.shutil.which", return_value="docker"):
+        with patch("gradeai.grading.code_runner.subprocess.run", return_value=missing):
+            res = run_student_code("def f(): return 1", [{"function": "f", "expected": 1}])
+    assert res["timed_out"] is False and res["review_required"] is True
+    assert "docker pull" in res["stderr"]
