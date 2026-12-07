@@ -67,13 +67,16 @@ def collect_latest_runs(results_dir: Path = RESULTS_DIR) -> pd.DataFrame:
     return df.sort_values(["name", "seed"]).reset_index(drop=True)
 
 
-def aggregate_ablations(results_dir: Path = RESULTS_DIR) -> tuple[pd.DataFrame, pd.DataFrame]:
+def aggregate_ablations(results_dir: Path = RESULTS_DIR, summary_dir: Path | None = None, name_suffix: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Aggregate per-seed test metrics into mean ± std tables under `results_dir/summary/`."""
     runs_df = collect_latest_runs(results_dir)
+    if name_suffix is not None and not runs_df.empty:
+        # Keep one family of runs (e.g. "_ft" fine-tuned) so frozen and fine-tuned tables stay separate.
+        runs_df = runs_df[runs_df["name"].str.endswith(name_suffix)]
     if runs_df.empty:
         raise RuntimeError(f"No completed runs with metrics_test.json found under {results_dir}")
 
-    summary_dir = results_dir / "summary"
+    summary_dir = summary_dir or results_dir / "summary"
     summary_dir.mkdir(parents=True, exist_ok=True)
 
     num_cols = [c for c in METRIC_KEYS + ["total_params", "size_mb", "latency_ms"] if c in runs_df.columns]

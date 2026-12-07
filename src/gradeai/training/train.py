@@ -12,6 +12,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import torch
+from gradeai.training.optim import build_optimizer
+from gradeai.utils.device import get_device
 from torch.utils.data import DataLoader, TensorDataset
 from transformers import AutoTokenizer
 
@@ -214,7 +216,7 @@ def train(cfg: dict[str, Any], seed: int = 0) -> Path:
     """Train one config + seed with early stopping on validation QWK. Returns run_dir."""
     set_seed(seed)
     start_utc = dt.datetime.now(dt.timezone.utc)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
 
     processed_path = ROOT / cfg["data"]["processed_path"]
     df = pd.read_parquet(processed_path)
@@ -241,11 +243,7 @@ def train(cfg: dict[str, Any], seed: int = 0) -> Path:
         num_levels=num_levels,
         device=device,
     )
-    optimizer = torch.optim.AdamW(
-        [p for p in model.parameters() if p.requires_grad],
-        lr=float(cfg["train"]["lr"]),
-        weight_decay=float(cfg["train"]["weight_decay"]),
-    )
+    optimizer = build_optimizer(model, cfg["train"])
 
     run_name = str(cfg.get("name", "run"))
     run_id = f"{run_name}_seed{seed}_{start_utc.strftime('%Y%m%d-%H%M%S')}"
@@ -422,7 +420,7 @@ def train(cfg: dict[str, Any], seed: int = 0) -> Path:
 def evaluate_run(run_dir: str | Path, split: str = "test") -> dict[str, float]:
     """Evaluate a saved run on val, test, or (once, at the end) the locked shifted set."""
     run_path = Path(run_dir)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
     model, cfg = load_checkpoint(run_path, device=device)
 
     if split == "shifted":

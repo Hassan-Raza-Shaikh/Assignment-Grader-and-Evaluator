@@ -1,0 +1,5 @@
+# Ablation 2 (fine-tuned): only change is adding the image input (concat fusion).
+inherit: finetune_base.yaml
+name: ablation2_text_image_ft
+model:
+  use_image: true

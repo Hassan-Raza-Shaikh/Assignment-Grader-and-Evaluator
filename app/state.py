@@ -86,20 +86,36 @@ def get_latest_rubric(assignment_id: int) -> dict[str, Any] | None:
         return rv.rubric_json if rv is not None else None
 
 
+# Preferred first: the fine-tuned family (DECISIONS D7), then the frozen family (D6).
+TRUST_SUMMARY_PATHS = [
+    RESULTS_DIR / "summary" / "finetune" / "trust_summary.json",
+    RESULTS_DIR / "summary" / "trust_summary.json",
+]
+
+
 def get_trust_defaults() -> dict[str, Any]:
-    """Load calibrated temperature, confidence threshold, and winning run_id if available."""
-    trust_path = RESULTS_DIR / "summary" / "trust_summary.json"
-    if not trust_path.exists():
-        return {"final_run_id": None, "temperature": 1.0, "threshold": 0.70}
-    try:
-        data = json.loads(trust_path.read_text(encoding="utf-8"))
-        return {
-            "final_run_id": data.get("final_run_id"),
-            "temperature": float(data.get("temperature", 1.0)),
-            "threshold": float(data.get("threshold", 0.70)),
-        }
-    except Exception:
-        return {"final_run_id": None, "temperature": 1.0, "threshold": 0.70}
+    """Load the final model's run_id with ITS calibrated temperature and review threshold.
+
+    Uses the first trust summary whose model weights exist on this machine. The temperature and
+    threshold were fitted on validation for that one model, so they must never be mixed across
+    summaries. Results folders are git-ignored, so a summary can name a run trained elsewhere.
+    """
+    for trust_path in TRUST_SUMMARY_PATHS:
+        if not trust_path.exists():
+            continue
+        try:
+            data = json.loads(trust_path.read_text(encoding="utf-8"))
+            run_id = data.get("final_run_id")
+            if run_id and (RESULTS_DIR / run_id / "model.pt").exists():
+                return {
+                    "final_run_id": run_id,
+                    "temperature": float(data.get("temperature", 1.0)),
+                    "threshold": float(data.get("threshold", 0.70)),
+                    "source": str(trust_path.relative_to(ROOT)),
+                }
+        except Exception:
+            continue
+    return {"final_run_id": None, "temperature": 1.0, "threshold": 0.70, "source": None}
 
 
 def list_trained_runs() -> list[str]:

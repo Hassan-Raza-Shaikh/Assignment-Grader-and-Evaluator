@@ -1,0 +1,5 @@
+,,pooled_qwk,pooled_qwk,between_q_pearson,between_q_pearson,within_q_spearman_mean,within_q_spearman_mean,question_mean_oracle_qwk,question_mean_oracle_qwk
+,,mean,std,mean,std,mean,std,mean,std
+family,split,,,,,,,,
+fine-tuned,test,0.1152,0.0538,-0.0536,0.1904,0.1438,0.0603,0.2222,0.0
+fine-tuned,val,0.3167,0.0705,0.3705,0.1823,0.2233,0.0797,0.3224,0.0

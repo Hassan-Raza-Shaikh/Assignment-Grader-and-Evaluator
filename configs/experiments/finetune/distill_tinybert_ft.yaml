@@ -1,0 +1,6 @@
+# Efficiency 2 (fine-tuned family): distil the best *_ft teacher into a fine-tuned TinyBERT student.
+inherit: experiments/finetune/ablation1_tinybert_ft.yaml
+name: distill_tinybert_ft
+distill:
+  alpha: 0.5
+  temperature: 2.0

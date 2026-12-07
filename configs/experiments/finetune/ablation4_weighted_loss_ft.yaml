@@ -1,0 +1,5 @@
+# Ablation 4 (fine-tuned): only change is class-weighted cross-entropy.
+inherit: finetune_base.yaml
+name: ablation4_weighted_loss_ft
+train:
+  loss: weighted_cross_entropy

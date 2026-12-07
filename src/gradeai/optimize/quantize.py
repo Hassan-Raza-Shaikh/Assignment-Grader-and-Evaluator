@@ -23,8 +23,20 @@ from gradeai.training.train import predict_dataframe
 from gradeai.utils.paths import ROOT
 
 
+def _ensure_quant_engine() -> None:
+    """Select an INT8 backend if none is set. Apple-silicon builds ship only 'qnnpack' and default to
+    'none', which makes quantize_dynamic fail with 'NoQEngine'. x86 builds already default to fbgemm/x86."""
+    qb = torch.backends.quantized
+    if qb.engine == "none":
+        for eng in ("x86", "fbgemm", "qnnpack"):
+            if eng in qb.supported_engines:
+                qb.engine = eng
+                break
+
+
 def quantize_dynamic_int8(model: nn.Module) -> nn.Module:
     """Apply post-training dynamic INT8 quantization to all Linear layers on CPU."""
+    _ensure_quant_engine()
     model = model.cpu().eval()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)

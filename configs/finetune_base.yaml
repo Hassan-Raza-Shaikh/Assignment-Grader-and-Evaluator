@@ -1,0 +1,11 @@
+# Fine-tuned family (DECISIONS D7). Same as base.yaml except the pretrained encoders are trained too.
+# Every *_ft ablation inherits from here and changes ONE key, exactly like the frozen family.
+inherit: base.yaml
+model:
+  freeze_backbone: false             # D6 said: fine-tune end-to-end when a GPU is available
+train:
+  lr: 1.0e-3                         # new layers (fusion + head): same LR as the frozen family
+  backbone_lr: 2.0e-5                # pretrained encoders: standard fine-tuning LR
+  batch_size: 16                     # two encoder passes per example (siamese) fit in Apple-GPU memory
+  epochs: 10
+  early_stopping_patience: 3

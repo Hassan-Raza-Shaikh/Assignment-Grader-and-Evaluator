@@ -1,0 +1,5 @@
+# Ablation 3 (fine-tuned): baseline is ablation2_ft; only change is attention fusion.
+inherit: experiments/finetune/ablation2_text_image_ft.yaml
+name: ablation3_attention_fusion_ft
+model:
+  fusion: attention

@@ -1,0 +1,89 @@
+question_id,split,source,question_text,nn_train_sim,qwk_ablation3_attention_fusion_ft_seed0_20261204-083956
+mohler_E01.Q01,train,mohler2011,What is the role of a prototype program in problem solving?,0.0521333132307621,
+mohler_E01.Q02,train,mohler2011,What stages in the software life cycle are influenced by the testing stage?,0.032248125786456944,
+mohler_E01.Q03,test,mohler2011,What are the main advantages associated with object-oriented programming?,0.06448636988815654,0.18453427065026373
+mohler_E01.Q04,train,mohler2011,Where do C++ programs begin to execute?,0.12351431084785712,
+mohler_E01.Q05,train,mohler2011,What is a variable?,0.22900969312964786,
+mohler_E01.Q06,train,mohler2011,Where are variables declared in a C++ program?,0.2108134061815416,
+mohler_E01.Q07,train,mohler2011,What is the main difference between a while and a do...while statement?,0.12351431084785712,
+mohler_E02.Q01,val,mohler2011,What is typically included in a class definition?,0.06292136198757314,0.4364937388193202
+mohler_E02.Q02,test,mohler2011,What is the difference between a data member and a local variable inside a member function?,0.18066381480355478,0.09836065573770503
+mohler_E02.Q03,train,mohler2011,What is the difference between a constructor and a function?,0.1868356077712176,
+mohler_E02.Q04,train,mohler2011,When does C++ create a default constructor?,0.09764772293833823,
+mohler_E02.Q05,test,mohler2011,How many constructors can be created for a class?,0.10651370134229869,-0.05786618444846292
+mohler_E02.Q06,train,mohler2011,What is the difference between a function prototype and a function definition?,0.18868569235904714,
+mohler_E02.Q07,val,mohler2011,What is the role of a header-file?,0.06380465536389832,0.34426229508196726
+mohler_E03.Q01,train,mohler2011,What does a function signature include?,0.18868569235904714,
+mohler_E03.Q02,train,mohler2011,What is the scope of global variables?,0.2108134061815416,
+mohler_E03.Q03,train,mohler2011,How does the compiler handle inline functions?,0.17686646571543035,
+mohler_E03.Q04,train,mohler2011,What is the main advantage associated with function arguments that are passed by reference?,0.16103482227837548,
+mohler_E03.Q05,test,mohler2011,How are overloaded functions differentiated by the compiler?,0.21580286626602607,0.08933601609657937
+mohler_E03.Q06,val,mohler2011,"When defining a recursive function, what are possible causes for infinite recursion?",0.0700742165348872,0.06612784717119768
+mohler_E03.Q07,train,mohler2011,What are the similarities between iteration and recursion?,0.010484371533139516,
+mohler_E04.Q01,test,mohler2011,What are the two different ways of specifying the length of an array?,0.11448783778245643,0.16216216216216217
+mohler_E04.Q02,val,mohler2011,What is the main difference between strings declared using the type string versus strings declared using an array of characters?,0.0921941375376572,0.4516129032258065
+mohler_E04.Q03,train,mohler2011,How are arrays passed to functions?,0.16103482227837548,
+mohler_E04.Q04,val,mohler2011,"What is the difference between an array declared as static, and one that is not?",0.1470299508134242,0.5932203389830508
+mohler_E04.Q05,test,mohler2011,How many dimensions need to be specified when passing a multi-dimensional array as an argument to a function?,0.04060744534530528,0.46360153256704983
+mohler_E05.Q01,test,mohler2011,"In one sentence, what is the main idea implemented by insertion sort?",0.12368408811071824,0.2947103274559193
+mohler_E05.Q02,test,mohler2011,"In one sentence, what is the main idea implemented by selection sort?",0.07896330091776846,0.03144654088050314
+mohler_E05.Q03,train,mohler2011,"What is the number of operations for insertion sort under a best-case scenario, and what is the best-case scenario?",0.09427075027854823,
+mohler_E05.Q04,val,mohler2011,What is the base case for a recursive implementation of merge sort?,0.14977350501394382,0.1223241590214067
+mohler_E06.Q01,val,mohler2011,What is a pointer?,0.18851949869585466,0.23728813559322026
+mohler_E06.Q02,train,mohler2011,What does the address (&) operator return?,0.3111909737663953,
+mohler_E06.Q03,train,mohler2011,What does the star (*) operator return?,0.2941158629360769,
+mohler_E06.Q04,test,mohler2011,How can an array be addressed in pointer/offset notation?,0.11016380226315965,0.17721518987341778
+mohler_E06.Q05,train,mohler2011,What does the sizeof operator return?,0.3111909737663953,
+mohler_E06.Q06,train,mohler2011,What are the different ways to pass a pointer to a function?,0.08268313435450786,
+mohler_E06.Q07,train,mohler2011,What is a function pointer?,0.22900969312964786,
+mohler_E07.Q01,train,mohler2011,What is a linked list?,0.22769665389971316,
+mohler_E07.Q02,test,mohler2011,What is the main advantage of linked lists over arrays?,0.1193636179924102,-0.0726072607260726
+mohler_E07.Q03,val,mohler2011,What is the main advantage of arrays over linked lists?,0.08808118831936713,0.4110032362459546
+mohler_E07.Q04,val,mohler2011,How are linked lists passed as arguments to a function?,0.21324733944884025,0.6780952380952381
+mohler_E07.Q05,train,mohler2011,What is the difference between a circular linked list and a basic linked list?,0.34923659556257713,
+mohler_E07.Q06,train,mohler2011,What is the main advantage of a doubly-linked list over a basic linked list?,0.32588508261074345,
+mohler_E07.Q07,train,mohler2011,What is the main disadvantage of a doubly-linked list over a basic linked list?,0.34923659556257713,
+mohler_E08.Q01,train,mohler2011,What is a stack?,0.8767233695383322,
+mohler_E08.Q02,train,mohler2011,What are the two main functions defined by a stack?,0.3855866387211007,
+mohler_E08.Q03,train,mohler2011,How can you implement a stack with an array?,0.49591842143721765,
+mohler_E08.Q04,train,mohler2011,How can you implement a stack with a list?,0.49591842143721765,
+mohler_E08.Q06,train,mohler2011,How are infix expressions evaluated by computers?,0.025937607586774363,
+mohler_E08.Q07,train,mohler2011,What operations would you need to perform to find a given element on a stack?,0.2001816761454952,
+mohler_E09.Q01,train,mohler2011,What is a queue?,0.8767233695383322,
+mohler_E09.Q02,train,mohler2011,What are the two main functions defined by a queue?,0.3855866387211007,
+mohler_E09.Q03,train,mohler2011,How can you implement a queue with an array?,0.2228371127898669,
+mohler_E09.Q04,train,mohler2011,How can you implement a queue with a list?,0.34104461250779455,
+mohler_E09.Q06,train,mohler2011,What is the stack operation corresponding to the enqueue operation in queues?,0.18536036350994572,
+mohler_E10.Q01,train,mohler2011,What is a tree?,0.09319196887702909,
+mohler_E10.Q02,train,mohler2011,What is the height of a tree?,0.09319196887702909,
+mohler_E10.Q03,val,mohler2011,What is a leaf?,0.043253614078319,0.5116279069767442
+mohler_E10.Q04,val,mohler2011,What is a binary tree?,0.20921915226425342,-0.0948905109489051
+mohler_E10.Q05,train,mohler2011,What is a binary search tree?,0.06942025973762729,
+mohler_E10.Q06,val,mohler2011,What is the inorder traversal of a binary tree?,0.1729757141521966,0.06666666666666665
+mohler_E10.Q07,test,mohler2011,How many comparisons does it take to find an element in a binary search tree?,0.22960843152123175,0.44354838709677424
+saf_00b929f655,train,saf_comm_net,"What happens to the ""collision domain diameter"" if you use CSMA / CD and increase the speed of a network by a factor of 10, eg from 10Mb / s to 100Mb / s (all else being equal)?",0.059015355351637475,
+saf_06d4fcd0d2,train,saf_comm_net,"To model the packet arrivals as a poisson process, we assumed that the arrivals for each time interval Δt are independent. Does this assumption hold for real INTERNET traffic? Explain your answer in 2-5 sentences.",0.04155282425048914,
+saf_0a72ec000d,train,saf_comm_net,What are extension headers in IPv6 and where are they located in a packet? What is the main advantage of extension headers compared to IPv4?,0.0935489429085409,
+saf_0c8bbb3a50,train,saf_comm_net,Discuss 3 methods (each with at least one advantage and disadvantage) that address the problem of duplicate packets on the transport layer in a connection-oriented service.,0.07861028674853163,
+saf_0cf41757fc,train,saf_comm_net,What is the difference between asynchronous and synchronous transmission mode in the Data Link Layer.,0.05137420610261103,
+saf_2f95a09bcf,val,saf_comm_net,"Consider the following network topology from the lecture:With routing, we want to find the best path for our packets. For this, we first need to define a metric to evaluate the quality of a path. One possible choice could be the current load (i.e. the current utilization in terms of sent packets/bytes) on this path. Assume that A wants to send data to G, could this routing strategy cause any problems at the receiver end? Please explain your answer in 1-2 sentences.",0.11129379250007256,0.2752583237657865
+saf_46529faf35,train,saf_comm_net,WHAT are the challenges of Mobile Routing compared to routing in fixed and wired networks? Please NAME and DESCRIBE two challenges.,0.05639230027254977,
+saf_47854cb6d4,train,saf_comm_net,"In the lecture you have learned about congestion control with TCP. Name the 2 phases of congestion control and explain how the Congestion Window (cwnd) and the Slow Start Threshold (ss_thresh) change in each phase (after initialization, where cwnd = 1 and ss_thresh = advertised window size) in 1-4 sentences total.",0.567323345837438,
+saf_4807832664,train,saf_comm_net,What requirement has to be met so that you can use the piggybacking extension to the sliding window protocol?,0.04970248457849515,
+saf_4861f53b08,train,saf_comm_net,"Consider a single server queueing system with a buffer of size 10. Let us assume that 9 packets arrive per second and 10 packets are served per second on an average. Assume you monitor the system for exactly one minute after the system reaches equilibrium. How many seconds would you expect the system to be in a state in which there are less than 10 packets waiting in the queue? You need to justify your answer by showing steps involved; calculations, however, need not be included. headers.",0.060561504019362,
+saf_4b39394bf8,train,saf_comm_net,Write-down all addresses in Class A networks that are reserved.,0.026859424608518707,
+saf_556eb231d6,train,saf_comm_net,"A company is planning to set up a new LAN at one of their locations and is looking for an appropriate medium access procedure. However, the funding is tight so they expect the channel load to be high compared to the hardware they can provide. Currently, they would like to have 20 systems sharing the channel, but it should be expandable later on. Which of the MAC procedures introduced in the lecture (Polling, TDMA with or without Reservation, Token Ring, Pure or Slotted ALOHA, 1-persistent CSMA, p-persistent CSMA, non-persistent CSMA or CSMA/CD) would you recommend?Give 2 reasons for your decision and 1 potential weakness of your recommendation in 2-6 sentences.",0.059015355351637475,
+saf_58927d4802,train,saf_comm_net,WHICH PROPERTY of spanning trees makes them appealing for broad- and multicasting? EXPLAIN how you can modify Link State Routing to construct a spanning tree for multicasting.,0.06925766661785554,
+saf_87fceb20ad,train,saf_comm_net,"In the lecture you have learned about congestion control with TCP. Name the 2 phases of congestion control and explain how the Congestion Window (cwnd) and the Slow Start Threshold (ss_thresh) change in each phase (after initialization, where cwnd = 1 and ss_thresh = advertised window size) in 1-4 sentences .",0.567323345837438,
+saf_8a9cb016fa,train,saf_comm_net,Assume you have a local network with 3 users that are all interconnected and have perfect clocks. Typically the network is often congested as all users generate more traffic than the link’s capacities. Which of the encoding techniques introduced in the lecture should be used in this network to encode bitstreams? Give two reasons for your answer in 2-4 sentences.,0.05137420610261103,
+saf_919b0e6d0e,train,saf_comm_net,"Please explain the problem with ""Distributed Queue Dual Buses"" that was discussed in the lecture in 1-3 sentences.",0.03430228087302149,
+saf_95808faaae,test,saf_comm_net,"Let us assume that you flip a coin 6 times where the probability of heads (H) showing up is 0.6. Please arrange the following events in the increasing order of their likelihood (i.e., least probable → most probable): ● Event A: you see at least three H’s ● Event B: you see the sequence HHHTTT ● Event C: you see exactly three H’s Include justification in your answer headers.",0.04779589829205977,0.2719675867308179
+saf_99a7f42a9d,train,saf_comm_net,Why can duplicate packets be a problem in a network? Please state your answer in a single sentence.,0.07861028674853163,
+saf_a2698cb3d4,test,saf_comm_net,WHAT is the purpose of Reverse Path Forwarding and Reverse Path Broadcast? HOW do they work?,0.15854587276647386,0.2508390304536978
+saf_a4cf3c0192,val,saf_comm_net,"What is ""frame bursting""? Also, give 1 advantage and disadvantage compared to the carrier extension.",0.0732923736103814,0.30536737884314746
+saf_be2e094e4b,train,saf_comm_net,State at least 4 of the differences shown in the lecture between the UDP and TCP headers.,0.0935489429085409,
+saf_c00f7eb400,test,saf_comm_net,Transparent bridges manage a bridge table for the forwarding process. Please describe what information the table holds and how it is modified during the backwards learning phase. How is the table used in the forwarding process and what is one benefit of that? Please answer the question in 2-5 sentences.,0.03802385611000151,0.15636754433100497
+saf_d03e99249e,test,saf_comm_net,Name the 3 service classes the Data Link Layer offers and explain the differences between the classes.,0.06101057328633542,0.1300105089325928
+saf_d2e492e578,train,saf_comm_net,What is the “Dynamic Host Configuration Protocol (DHCP)”? What is it used for?,0.0497388042456583,
+saf_db9f89e5be,train,saf_comm_net,What are the objectives of IPv6? Please state at least 4 objectives.,0.08550930436880892,
+saf_f176fc5dab,train,saf_comm_net,"Consider the following topology from the exercise. This time, node A wants to distribute a packet using Reverse Path Broadcast (RPB). Assume that every IS knows the best path to A and also whether they are the next hop of their neighbors on the unicast path to A.Please list all the packets which are sent together with the information whether they will be forwarded or dropped at the receiving nodes. Use the following notation: (sender, receiver, drop) for dropped and (sender, receiver, forward) for forwarded packets. Please group these tuples according to the number of hops the packets have travelled so far. For dropped packets, please specify the reason why the packet has been dropped in a few words.Example for the notation:Hop 1:(C, A, forward)(C, B, drop) <= describe reason hereHop 2:(A, D, drop) <= describe reason here",0.05967116500106517,

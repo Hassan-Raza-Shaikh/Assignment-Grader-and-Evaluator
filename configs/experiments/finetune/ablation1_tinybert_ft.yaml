@@ -1,0 +1,5 @@
+# Ablation 1 (fine-tuned): only the text encoder changes.
+inherit: finetune_base.yaml
+name: ablation1_tinybert_ft
+model:
+  text_encoder: huawei-noah/TinyBERT_General_4L_312D

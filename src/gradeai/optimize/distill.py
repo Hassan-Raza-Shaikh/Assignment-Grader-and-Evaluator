@@ -13,6 +13,8 @@ from typing import Any
 
 import pandas as pd
 import torch
+from gradeai.training.optim import build_optimizer
+from gradeai.utils.device import get_device
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, TensorDataset
@@ -85,7 +87,7 @@ def distill_student(
     """Train a smaller student model via knowledge distillation from a saved teacher run."""
     set_seed(seed)
     start_utc = dt.datetime.now(dt.timezone.utc)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
 
     teacher, teacher_cfg = load_checkpoint(teacher_run_dir, device=device)
     teacher.eval()
@@ -115,11 +117,7 @@ def distill_student(
     freeze_backbone = bool(student_cfg["model"].get("freeze_backbone", False))
 
     student = build_model(student_cfg).to(device)
-    optimizer = torch.optim.AdamW(
-        [p for p in student.parameters() if p.requires_grad],
-        lr=float(student_cfg["train"]["lr"]),
-        weight_decay=float(student_cfg["train"]["weight_decay"]),
-    )
+    optimizer = build_optimizer(student, student_cfg["train"])
 
     run_name = str(student_cfg.get("name", "distill_student"))
     run_id = f"{run_name}_seed{seed}_{start_utc.strftime('%Y%m%d-%H%M%S')}"

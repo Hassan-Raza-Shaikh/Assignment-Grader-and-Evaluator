@@ -100,3 +100,34 @@ controlled validation probing.
 
 **Trade-off:** Backbone weights are not domain-adapted. End-to-end fine-tuning remains available by
 setting `freeze_backbone: false` on a GPU.
+
+## D7: Fine-tuned encoder family on the Apple GPU (alongside the frozen D6 family)
+Accepted · 2026-12-04
+
+**Decision:** Re-run the baseline, the 4 ablations (3 seeds each), INT8 quantization and TinyBERT
+distillation with the pretrained encoders trained end-to-end (`freeze_backbone: false`). Configs live in
+`configs/finetune_base.yaml` + `configs/experiments/finetune/*_ft.yaml`; each ablation still changes one
+key. Encoders use `backbone_lr: 2e-5` and the new fusion/head layers keep `lr: 1e-3`
+(`gradeai.training.optim.build_optimizer`). 10 epochs, patience 3, batch 16. Runs on CUDA, Apple MPS or
+CPU via `gradeai.utils.device.get_device()`. Runner: `scripts/run_finetune_experiments.py`; summaries in
+`experiments/results/summary/finetune/`. The frozen D6 results are kept unchanged for comparison.
+
+**Why:** D6 froze the encoders only because CPU fine-tuning took 9.3 h per run, and said to fine-tune on
+a GPU. Frozen-family test QWK was 0.14–0.19, well below the QWK ≥ 0.75 target; domain-adapting the
+encoders is the obvious next lever (model design, 20 marks). On an M1 Pro GPU one fine-tuning epoch took
+~100 s (text) / ~130 s (text + image) in a smoke test, so the whole family fits in hours.
+
+**Trade-off:** More trainable parameters means more overfitting risk on ~3k training rows, and the
+frozen-vs-fine-tuned comparison doubles what the report must explain. Inference cost is unchanged.
+
+## D8: Second look at the shifted test set (fine-tuned family)
+Accepted by the project owner · 2026-12-04
+
+**Decision:** At the end of the D7 run, the single best fine-tuned model (chosen by validation QWK only)
+is evaluated on the shifted set once. The runner refuses to repeat it if
+`summary/finetune/trust_summary.json` exists; every access is in `shifted_access_log.csv`.
+
+**Why / trade-off:** The course rule is one report on the shifted set. The frozen family already used it on
+2026-12-03. The project owner chose to also evaluate the fine-tuned model, so this is a second look. The
+report must disclose both evaluations, say which model was chosen first, and must not pick the final
+model by comparing shifted-set scores.

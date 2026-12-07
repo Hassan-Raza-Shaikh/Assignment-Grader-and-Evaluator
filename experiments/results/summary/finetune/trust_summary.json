@@ -1,0 +1,24 @@
+{
+  "family": "fine-tuned (D7)",
+  "note": "Second look at the shifted set (first: frozen family, 2026-12-03). User-approved 2026-12-04. Disclose in report.",
+  "final_run_id": "ablation3_attention_fusion_ft_seed0_20261204-083956",
+  "device": "mps",
+  "temperature": 3.0616,
+  "ece_val_before": 0.257,
+  "ece_val_after": 0.0937,
+  "threshold": 0.6007,
+  "val_coverage": 0.3291,
+  "val_risk": 0.1492,
+  "shifted_ece_after_T": 0.1215,
+  "shifted_high_cost_recall": 0.9505,
+  "shifted_metrics": {
+    "qwk": 0.45684633411449627,
+    "macro_f1": 0.2905765051223973,
+    "macro_recall": 0.30369805433718655,
+    "accuracy": 0.42256410256410254,
+    "mae": 0.6204736690318737,
+    "rmse": 0.8881924025471809,
+    "pearson": 0.8845660789793282,
+    "ece": 0.34336916608688156
+  }
+}
