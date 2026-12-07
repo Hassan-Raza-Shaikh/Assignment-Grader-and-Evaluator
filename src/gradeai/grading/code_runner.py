@@ -12,6 +12,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -53,13 +54,17 @@ if __name__ == "__main__":
 '''
 
 
-def build_docker_command(sandbox_dir: Path, image: str = "python:3.11-slim") -> list[str]:
+def build_docker_command(sandbox_dir: Path, image: str = "python:3.11-slim", name: str | None = None) -> list[str]:
     """Build the locked-down Docker CLI invocation for running untrusted student code."""
     mount = f"{sandbox_dir.resolve()}:/sandbox:ro"
+    # A known name lets us `docker kill` the container on timeout: killing the docker CLI
+    # process alone leaves the container (and an infinite loop) running.
+    name_args = ["--name", name] if name else []
     return [
         "docker",
         "run",
         "--rm",
+        *name_args,
         "--network",
         "none",
         "--memory",
@@ -77,6 +82,14 @@ def build_docker_command(sandbox_dir: Path, image: str = "python:3.11-slim") -> 
         "python",
         "/sandbox/run_tests.py",
     ]
+
+
+def _kill_container(name: str) -> None:
+    """Best-effort stop of a timed-out sandbox container (it is auto-removed by --rm)."""
+    try:
+        subprocess.run(["docker", "kill", name], capture_output=True, timeout=10, check=False)
+    except Exception:
+        pass
 
 
 def _image_missing(image: str) -> bool:
@@ -133,7 +146,8 @@ def run_student_code(
         (tmp_path / "tests.json").write_text(json.dumps(test_cases), encoding="utf-8")
         (tmp_path / "run_tests.py").write_text(_HARNESS_TEMPLATE, encoding="utf-8")
 
-        cmd = build_docker_command(tmp_path, image=image)
+        container = f"gradeai_sandbox_{uuid.uuid4().hex[:12]}"
+        cmd = build_docker_command(tmp_path, image=image, name=container)
         try:
             proc = subprocess.run(
                 cmd,
@@ -143,6 +157,7 @@ def run_student_code(
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
+            _kill_container(container)
             stderr_txt = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
             return {
                 "docker_available": True,

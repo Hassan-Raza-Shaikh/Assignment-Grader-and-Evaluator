@@ -129,3 +129,20 @@ def test_code_runner_reports_missing_image():
             res = run_student_code("def f(): return 1", [{"function": "f", "expected": 1}])
     assert res["timed_out"] is False and res["review_required"] is True
     assert "docker pull" in res["stderr"]
+
+
+def test_code_runner_kills_container_on_timeout(tmp_path):
+    assert "--name box1" in " ".join(build_docker_command(tmp_path, name="box1"))
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:2] == ["docker", "run"]:
+            raise subprocess.TimeoutExpired(cmd, 5.0)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="", stderr="")
+
+    with patch("gradeai.grading.code_runner.shutil.which", return_value="docker"):
+        with patch("gradeai.grading.code_runner.subprocess.run", side_effect=fake_run):
+            res = run_student_code("while True: pass", [{"function": "f", "expected": 1}])
+    assert res["timed_out"] is True
+    assert any(c[:2] == ["docker", "kill"] for c in calls)
