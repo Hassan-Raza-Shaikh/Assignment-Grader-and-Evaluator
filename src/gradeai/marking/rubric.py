@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+from gradeai.utils.atomic import write_text_atomic
 from gradeai.marking.llm import DEFAULT_MODEL, ask
 from gradeai.marking.schemas import Question, Rubric
 
@@ -99,8 +100,7 @@ def rubric_from_text(scheme: str, paper_text: str = "", model: str = DEFAULT_MOD
 
 
 def save_rubric(rubric: Rubric, path: str | Path) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(rubric.model_dump_json(indent=2), encoding="utf-8")
+    write_text_atomic(path, rubric.model_dump_json(indent=2))
 
 
 def load_rubric(path: str | Path) -> Rubric:
@@ -157,3 +157,33 @@ def rows_to_rubric(rows: list[dict], title: str = "", notes: str = "") -> tuple[
     if not qs:
         problems.append("The rubric has no questions.")
     return Rubric(title=title, notes=notes, questions=[qs[k] for k in order]), problems
+
+
+def rubric_problems(rubric: Rubric) -> list[str]:
+    """What must be fixed before a rubric can be approved (same rules as the table editor)."""
+    problems: list[str] = []
+    if not rubric.questions:
+        problems.append("The rubric has no questions.")
+    ids = [q.id.strip() for q in rubric.questions]
+    for qid in {i for i in ids if ids.count(i) > 1}:
+        problems.append(f"Question label {qid!r} is used more than once.")
+    for n, q in enumerate(rubric.questions, 1):
+        name = f"Question {q.id}" if q.id.strip() else f"Question #{n}"
+        if not q.id.strip():
+            problems.append(f"{name}: needs a label, e.g. 1 or 2a.")
+        if not q.text.strip():
+            problems.append(f"{name}: question text is empty.")
+        if not q.criteria:
+            problems.append(f"{name}: add at least one criterion.")
+        total = round(sum(c.marks for c in q.criteria), 2)
+        if q.criteria and abs(total - q.max_marks) > 1e-6:
+            problems.append(f"{name}: criteria add up to {total:g} but the question is worth {q.max_marks:g}.")
+        if q.max_marks <= 0:
+            problems.append(f"{name}: marks must be more than 0.")
+        cids = [c.id for c in q.criteria]
+        if len(set(cids)) != len(cids):
+            problems.append(f"{name}: criterion ids repeat.")
+        for c in q.criteria:
+            if not c.description.strip():
+                problems.append(f"{name}, {c.id}: say what earns these marks.")
+    return problems

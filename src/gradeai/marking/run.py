@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +15,7 @@ from gradeai.marking.grader import grade_transcribed, split_by_identity, transcr
 from gradeai.marking.ingest import Submission, find_submissions, render_submission
 from gradeai.marking.llm import DEFAULT_MODEL, LLMError, list_local_models, unload_other_models
 from gradeai.marking.schemas import Flag, Rubric, StudentResult
+from gradeai.utils.atomic import write_json_atomic
 from gradeai.utils.paths import DATA_DIR
 
 WORK_DIR = DATA_DIR / "marking"  # git-ignored: rendered pages, cached model replies, outputs
@@ -69,21 +69,31 @@ def run_batch(
     flags: list[Flag] = []
     n = len(subs)
     grader.CACHE_STATS.update(hit=0, miss=0)
-    for i, sub in enumerate(subs):
-        base = i / n
-        report(base, f"Preparing {sub.student_id} ({i + 1}/{n})")
-        render_submission(sub, cache_dir / "pages")
-        def step(m: str, b: float = base) -> None:
-            report(b, m)
 
+    # Render every file first: a damaged PDF fails here in seconds, not an hour into the batch, and the
+    # page count lets progress move per page instead of per student.
+    for i, sub in enumerate(subs):
+        report(0.0, f"Preparing pages: {sub.student_id} ({i + 1}/{n})")
+        render_submission(sub, cache_dir / "pages")
+    total_steps = sum(len(s.pages) for s in subs) + n * len(rubric.questions)
+    done = 0
+
+    def step(m: str) -> None:
+        """Each page read and each question marked is one step; 95% is reached when all are done and the
+        last 5% is the cross-student check. Splits add steps, so the fraction is capped."""
+        nonlocal done
+        done += 1
+        report(min(0.95, 0.95 * done / max(total_steps, 1)), m)
+
+    for i, sub in enumerate(subs):
+        report(min(0.95, 0.95 * done / max(total_steps, 1)), f"Student {i + 1} of {n}: {sub.student_id}")
         trs, _ = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
         for part, part_trs in split_by_identity(sub, trs):  # one file can hold several students
             res, f = grade_transcribed(part, part_trs, rubric, model=model, cache_dir=cache_dir,
                                        scorer=scorer, on_step=step)
             results.append(res)
             flags.extend(f)
-        (out_dir / "partial_results.json").write_text(
-            json.dumps([r.model_dump() for r in results], indent=2), encoding="utf-8")
+        write_json_atomic(out_dir / "partial_results.json", [r.model_dump() for r in results])
 
     flags.extend(near_duplicate_flags(results, rubric))
     if consistency_check:
@@ -98,9 +108,9 @@ def run_batch(
         "seconds": round(time.time() - started, 1),
         "cached_replies": grader.CACHE_STATS["hit"], "new_replies": grader.CACHE_STATS["miss"], "created": datetime.now().isoformat(timespec="seconds"),
     }
-    (out_dir / "results.json").write_text(json.dumps({
+    write_json_atomic(out_dir / "results.json", {
         "meta": meta, "rubric": rubric.model_dump(), "results": [r.model_dump() for r in results],
-        "flags": [f.model_dump() for f in flags]}, indent=2), encoding="utf-8")
+        "flags": [f.model_dump() for f in flags]})
     (out_dir / "partial_results.json").unlink(missing_ok=True)
     report(1.0, "Done")
     return {"xlsx": xlsx, "out_dir": out_dir, "results": results, "flags": flags, "meta": meta}

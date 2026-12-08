@@ -20,3 +20,4 @@ changes code or documents.
 | 2026-12-07 | Claude Code | Override note in feedback (`db/models.py`), sandbox image check and `--pull never` (`grading/code_runner.py`), two tests | _fill in_ |
 | 2026-12-08 | Claude Code | Local VLM marking app (D9): `src/gradeai/marking/*`, `webapp/app.py`, `scripts/{mark_folder,make_sample_batch,compare_vlms}.py`, `tests/test_marking.py` | _fill in_ |
 | 2026-12-08 | Claude Code | Messy-folder batch and handling (split by identity, continuation text, incomplete students and retry, model unloading), feedback PDFs (`marking/feedback.py`), app polish (`webapp/app.py`, `.streamlit/config.toml`), D9 second addendum | _fill in_ |
+| 2026-12-08 | Claude Code | Local web app (D10): `src/gradeai/api/{app,jobs}.py`, `scripts/serve.py`, `src/gradeai/utils/atomic.py`, `frontend/` (React + TypeScript), review/run/ingest/rubric/llm changes in `src/gradeai/marking/`, `tests/test_api.py` | _fill in_ |

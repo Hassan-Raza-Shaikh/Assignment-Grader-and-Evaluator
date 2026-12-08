@@ -14,6 +14,7 @@ from gradeai.marking.grader import grade_transcribed, transcribe_submission
 from gradeai.marking.ingest import Submission
 from gradeai.marking.run import CACHE_DIR, WORK_DIR, check_model, load_scorer
 from gradeai.marking.schemas import Flag, Rubric, StudentResult
+from gradeai.utils.atomic import write_json_atomic
 
 
 class Run:
@@ -25,6 +26,11 @@ class Run:
         self.results = [StudentResult.model_validate(r) for r in data["results"]]
         self.flags = [Flag.model_validate(f) for f in data["flags"]]
         self.overrides: list[dict] = data.get("overrides", [])
+        self.reviewed: list[str] = data.get("reviewed", [])  # students the instructor has finished checking
+
+    @property
+    def id(self) -> str:
+        return self.dir.name
 
     def student(self, sid: str) -> StudentResult:
         return next(r for r in self.results if r.student_id == sid)
@@ -44,6 +50,26 @@ class Run:
         crit.awarded = new_marks
         crit.reason = f"{crit.reason} [Changed by {reviewer} to {new_marks:g}: {reason}]".strip()
         gq.awarded = round(sum(c.awarded for c in gq.criteria), 2)
+
+    def set_identity(self, sid: str, name: str, roll: str, reviewer: str = "Instructor") -> None:
+        """Fix (or confirm) a name or roll number. A change is logged like a mark change; the id stays the same.
+        Either way a person has now checked who this is, so that student's "check who this is" flags are cleared."""
+        r = self.student(sid)
+        name, roll = name.strip(), roll.strip()
+        self.flags = [f for f in self.flags if not (f.student_id == sid and f.kind == "identity")]
+        if (name, roll) == (r.student_name, r.roll_number):
+            return
+        self.overrides.append({"student_id": sid, "field": "identity", "old": f"{r.student_name} | {r.roll_number}",
+                               "new": f"{name} | {roll}", "reviewer": reviewer,
+                               "time": datetime.now().isoformat(timespec="seconds")})
+        r.student_name, r.roll_number = name, roll
+
+    def set_reviewed(self, sid: str, done: bool) -> None:
+        self.student(sid)  # raises StopIteration for an unknown id
+        if done and sid not in self.reviewed:
+            self.reviewed.append(sid)
+        elif not done and sid in self.reviewed:
+            self.reviewed.remove(sid)
 
     @property
     def label(self) -> str:
@@ -86,11 +112,15 @@ class Run:
         self.save()
         return fixed
 
-    def save(self) -> Path:
-        (self.dir / "results.json").write_text(json.dumps({
+    def save_record(self) -> None:
+        """Write results.json only (fast; used for review progress, which does not change any output file)."""
+        write_json_atomic(self.dir / "results.json", {
             "meta": self.meta, "rubric": self.rubric.model_dump(),
             "results": [r.model_dump() for r in self.results],
-            "flags": [f.model_dump() for f in self.flags], "overrides": self.overrides}, indent=2), encoding="utf-8")
+            "flags": [f.model_dump() for f in self.flags], "overrides": self.overrides, "reviewed": self.reviewed})
+
+    def save(self) -> Path:
+        self.save_record()
         write_feedback_zip(self.results, self.rubric, self.dir)  # student PDFs follow every mark change
         return write_workbook(self.results, self.flags, self.rubric, self.dir / "marks.xlsx")
 
@@ -104,8 +134,9 @@ def list_runs(runs_dir: Path | None = None) -> list[Path]:
 
 
 def remove_run(run_dir: Path) -> Path:
-    """Move a batch to WORK_DIR/trash instead of deleting it, so a mis-click can be undone."""
-    trash = WORK_DIR / "trash"
+    """Move a batch to <work folder>/trash instead of deleting it, so a mis-click can be undone.
+    Batches live in <work folder>/runs/<id>, so the trash sits next to the runs folder they came from."""
+    trash = run_dir.parent.parent / "trash"
     trash.mkdir(parents=True, exist_ok=True)
     target = trash / run_dir.name
     if target.exists():

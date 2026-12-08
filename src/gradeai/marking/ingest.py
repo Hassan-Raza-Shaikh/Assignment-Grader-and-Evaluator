@@ -126,3 +126,40 @@ def render_file(path: Path, out_dir: Path) -> list[Path]:
 def render_submission(sub: Submission, cache_dir: Path) -> Submission:
     sub.pages = [p for f in sub.files for p in render_file(f, cache_dir / sub.student_id)]
     return sub
+
+
+def safe_extract_zip(zip_path: Path, dest: Path) -> list[Path]:
+    """Unpack a zip into dest, refusing any member whose path would land outside dest ("zip slip")."""
+    import zipfile
+
+    dest = dest.resolve()
+    out_files = []
+    with zipfile.ZipFile(zip_path) as z:
+        for m in z.infolist():
+            out = (dest / m.filename).resolve()
+            if m.is_dir() or dest not in out.parents:
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(z.read(m))
+            out_files.append(out)
+    return out_files
+
+
+def save_upload(name: str, data: bytes, dest: Path) -> list[Path]:
+    """Store one uploaded file under dest (zips are unpacked safely). `name` may hold a relative path such as
+    'Section A/Ali/page1.jpg' when a whole folder is uploaded, because the subfolders say which photos belong
+    to one student. '..' and absolute parts are dropped, so nothing can be written outside dest."""
+    from pathlib import PurePosixPath
+
+    dest = Path(dest).resolve()
+    parts = [p for p in PurePosixPath(name.replace("\\", "/")).parts if p not in ("", ".", "..", "/")]
+    target = dest.joinpath(*parts) if parts else dest / "upload"
+    if dest not in target.resolve().parents:
+        target = dest / target.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    if target.suffix.lower() == ".zip":
+        files = safe_extract_zip(target, dest)
+        target.unlink()
+        return files
+    return [target]

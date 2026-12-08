@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Design tokens. System fonts only: the app must work offline and load nothing from the internet. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --color-brand-50: #eef3ff;
+  --color-brand-100: #dbe5ff;
+  --color-brand-200: #bccdfd;
+  --color-brand-500: #3b6ae0;
+  --color-brand-600: #2457c5;
+  --color-brand-700: #1d469f;
+  --color-brand-900: #142e66;
+  --color-ink: #0f172a;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-slate-50 text-ink antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* Keyboard users must always see where they are. */
+:focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; border-radius: 6px; }
+
+/* Thin scrollbars inside panels so the review screen does not look cluttered. */
+.scroll-thin { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+
+mark.evidence { background: #fef08a; color: inherit; border-radius: 3px; padding: 0 1px; }
+
+@keyframes slide-up { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
+.animate-slide-up { animation: slide-up .18s ease-out; }
+@keyframes stripes { from { background-position: 0 0 } to { background-position: 28px 0 } }
+.progress-live {
+  background-image: linear-gradient(45deg, rgba(255,255,255,.18) 25%, transparent 25%, transparent 50%,
+    rgba(255,255,255,.18) 50%, rgba(255,255,255,.18) 75%, transparent 75%, transparent);
+  background-size: 28px 28px;
+  animation: stripes 1s linear infinite;
+}

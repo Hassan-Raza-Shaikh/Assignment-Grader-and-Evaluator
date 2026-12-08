@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from gradeai.marking.ingest import Submission
 from gradeai.marking.llm import DEFAULT_MODEL, LLMError, ask
+from gradeai.utils.atomic import write_text_atomic
 from gradeai.marking.schemas import (
     Criterion,
     CriterionMark,
@@ -124,12 +125,15 @@ def _cached(cache_dir: Path | None, model: str, kind: str, key: str, schema: typ
         return fn()
     path = _cache_path(cache_dir, model, kind, key)
     if path.exists():
-        CACHE_STATS["hit"] += 1
-        return schema.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        try:
+            cached = schema.model_validate(json.loads(path.read_text(encoding="utf-8")))
+            CACHE_STATS["hit"] += 1
+            return cached
+        except ValueError:  # unreadable or from an older schema: ask the model again
+            path.unlink(missing_ok=True)
     CACHE_STATS["miss"] += 1
     result = fn()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    write_text_atomic(path, result.model_dump_json(indent=2))
     return result
 
 

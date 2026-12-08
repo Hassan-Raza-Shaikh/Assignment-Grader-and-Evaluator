@@ -44,6 +44,36 @@ def list_local_models() -> list[str]:
     return sorted(m["name"] for m in r.json().get("models", []))
 
 
+VISION_HINTS = ("vl", "vision", "mistral-small3", "gemma3", "llava", "minicpm")
+
+
+def vision_models(installed: list[str]) -> list[str]:
+    """Installed models that can read images; instruct (non-thinking) models first, because thinking
+    variants reason at length before every answer and were far too slow in our tests (D9)."""
+    found = [m for m in installed if any(h in m for h in VISION_HINTS)]
+    def rank(m: str) -> int:
+        if m == DEFAULT_MODEL:
+            return 0
+        if "instruct" in m:
+            return 1
+        return 2 if "mistral" in m else 3  # mistral was the least accurate in our comparison
+    return sorted(found, key=lambda m: (rank(m), m))
+
+
+def model_note(model: str) -> tuple[str, str]:
+    """(level, text) shown next to the model picker; level is 'good', 'info' or 'warn'. From our comparison
+    runs in experiments/results/summary/vlm_comparison/."""
+    if model == DEFAULT_MODEL:
+        return "good", "Recommended: most accurate on the clean test batch, needs about 8 GB of memory."
+    if "30b" in model:
+        return "info", "Strong reader, about 20% faster per page, needs about 20 GB of memory."
+    if "mistral" in model:
+        return "warn", "Least accurate in our tests and sometimes fails to read a page."
+    if model.startswith("qwen3-vl") and "instruct" not in model:
+        return "warn", "'Thinking' version: very slow. Prefer an -instruct model."
+    return "info", "Not tested by us yet. Check a few scripts by hand."
+
+
 def unload_other_models(keep: str) -> list[str]:
     """Ask Ollama to drop every loaded model except `keep`. Ollama keeps a model in memory for minutes
     after use; on a 32 GB Mac a 19 GB and a 15 GB model loaded together pushed the system into swap and

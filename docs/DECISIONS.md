@@ -191,3 +191,35 @@ requirement: robustness and failure analysis (spec §20, 20 marks) and the proto
 student who writes a different name on a later page would be split wrongly; the identity flag is the
 safeguard. Known gap seen on both batches: both Qwen models gave full method marks for a bare "x = 5" with no
 working, and no flag caught it. Synthetic data only.
+
+## D10: Replace the Streamlit marking screens with a local FastAPI server and a React front end
+Accepted · 2026-12-08 (the user approved the rebuild for day-to-day use)
+
+**Decision:** Keep `src/gradeai/marking/` exactly as the marking engine. Add `src/gradeai/api/`, a small
+FastAPI server that wraps it (rubrics, folder scan, background grading jobs, review, exports), and
+`frontend/`, a React + TypeScript + Tailwind single-page app that the server also serves. One command
+(`python scripts/serve.py`) starts both on `127.0.0.1` only. The Streamlit app (`webapp/app.py`) stays
+until the new app has every feature, then becomes a fallback.
+
+**Why (requirement):** The prototype deliverable (spec §20, 10 marks) and the team's goal of an app
+instructors can use every day. Streamlit reruns the whole script on each click, so long grading runs block
+the page, a browser refresh loses state, and a side-by-side review screen (page image, transcription,
+marks, flags, keyboard navigation) is not practical. A real API also makes the engine testable without a UI.
+
+**Reliability built in:** one grading job at a time, run in a background thread and saved to disk
+so a closed tab or a server restart does not lose it (an interrupted job can be resumed; finished pages
+come from the cache); results files are written atomically; mutating requests need a custom header and
+the server only answers to `localhost`/`127.0.0.1` host names, so a web page the instructor happens to
+have open cannot send requests to it; images are served only from inside `data/marking/`.
+
+**Trade-off:** A second language (TypeScript) in the repo, and more code for the team to defend in the
+viva. Kept small on purpose: plain React state and `fetch`, no state-management library, components
+written by hand with Tailwind classes. The built front end is committed under `src/gradeai/api/static/`
+so the app runs from a clean clone without Node; `npm run build` regenerates it.
+
+**Found while testing (2026-12-08):** removing a batch used to move it into the fixed `data/marking/trash`
+whatever work folder the app was started with; the trash is now next to the batch's own `runs/` folder
+(caught by `tests/test_api.py`). Saving or confirming a student's name now clears that student's
+"check who this is" flags, since a person has checked; the change itself stays in the log. The review
+list keeps the order it had when the batch was opened, so clearing a flag does not move the student
+on screen.

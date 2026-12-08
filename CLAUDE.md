@@ -54,7 +54,7 @@ These come from the course brief and the spec. Breaking any of them can cost mar
 ## Architecture in one picture
 
 ```text
-App (D9, src/gradeai/marking/ + webapp/), all local via Ollama:
+App (D9 engine in src/gradeai/marking/; D10 UI: src/gradeai/api/ + frontend/), all local via Ollama:
 question paper (+ answer key) ─► rubric.draft_rubric (VLM) ─► instructor edits + approves rubric
 folder of PDFs/photos (any nesting) ─► ingest (group per student, render pages)
    ─► grader.transcribe_page (VLM reads handwriting per page) ─► answers per question part
@@ -90,7 +90,9 @@ Model (spec §9): `TextEncoder(question, criterion, answer)` → optional `Visua
 pip install -r requirements.txt && pip install -e .   # setup
 pytest                                                # tests
 python scripts/train.py --config configs/experiments/baseline_minilm.yaml --seed 0
-streamlit run webapp/app.py                           # marking app (needs Ollama + a vision model)
+python scripts/serve.py                               # marking app at http://127.0.0.1:8600 (needs Ollama + a vision model)
+cd frontend && npm install && npm run build           # only after editing the React front end (D10)
+streamlit run webapp/app.py                           # older Streamlit marking screens (fallback)
 ollama pull qwen3-vl:8b                               # local vision model (others: mistral-small3.2:24b, qwen3-vl:30b)
 docker pull python:3.11-slim                          # code-question sandbox image
 ```
@@ -104,7 +106,7 @@ docker pull python:3.11-slim                          # code-question sandbox im
 | 20 | Model design + ≥ 4 ablations × ≥ 3 seeds | `configs/experiments/ablation_*`, results summary |
 | 10 | ≥ 2 efficiency strategies + Pareto plot | `src/gradeai/optimize/`, results summary |
 | 20 | Robustness, calibration, rejection, OOD, ≥ 5 failure cases | `src/gradeai/evaluation/`, `reports/failure_cases.md` |
-| 10 | Prototype + model card | `app/`, `reports/model_card.md` |
+| 10 | Prototype + model card | `src/gradeai/api/` + `frontend/` (marking app), `app/` (typed-PDF prototype), `reports/model_card.md` |
 | 15 | IEEE report (≤ 12 pages) + viva | `reports/technical_report/` |
 
 Marks reward reasoning and evidence, not hitting targets. An honest miss with analysis beats a fake hit.
