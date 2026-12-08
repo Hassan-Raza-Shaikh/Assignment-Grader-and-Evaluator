@@ -31,7 +31,7 @@ def export_student_feedback_pdf(
 
     doc = SimpleDocTemplate(str(out), pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=16 * mm, bottomMargin=16 * mm)
     story = [
-        Paragraph(f"<b>GradeAI Student Feedback Report</b>", styles["Title"]),
+        Paragraph(f"<b>Classify Student Feedback Report</b>", styles["Title"]),
         Paragraph(
             f"<b>Assignment:</b> {assignment_title} &nbsp;|&nbsp; <b>Student:</b> {student_identifier}<br/>"
             f"<b>Final Total:</b> {total_final:.2f} / {total_max:.2f} &nbsp;(AI Proposed: {total_ai:.2f})",

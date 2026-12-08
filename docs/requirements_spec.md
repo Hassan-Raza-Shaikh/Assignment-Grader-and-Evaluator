@@ -5,7 +5,7 @@
 
 ## 1. Decision supported
 
-GradeAI helps a university instructor assign criterion-level marks to student answers. It proposes
+Classify helps a university instructor assign criterion-level marks to student answers. It proposes
 marks with evidence and confidence; the instructor approves or overrides. It does not finalise marks on
 its own.
 

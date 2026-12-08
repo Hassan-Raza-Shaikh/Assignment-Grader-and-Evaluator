@@ -1,4 +1,4 @@
-# Model card: GradeAI scorer · TEMPLATE
+# Model card: Classify scorer · TEMPLATE
 
 > Fill in from real results only. Leave a field as _TBD_ rather than guessing.
 

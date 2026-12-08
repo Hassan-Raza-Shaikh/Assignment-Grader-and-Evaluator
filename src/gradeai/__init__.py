@@ -1,4 +1,4 @@
-"""GradeAI: rubric-aware multimodal grading model and prototype (AI341)."""
+"""Classify: rubric-aware multimodal grading model and prototype (AI341)."""
 
 import sys
 

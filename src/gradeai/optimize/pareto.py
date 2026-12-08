@@ -53,7 +53,7 @@ def plot_pareto(records: list[dict[str, Any]], out_path: str | Path) -> Path:
         ax.grid(True, linestyle=":", alpha=0.5)
         ax.legend(loc="lower right", fontsize=8)
 
-    fig.suptitle("GradeAI Quality vs. Efficiency Pareto Analysis", fontsize=12, fontweight="bold")
+    fig.suptitle("Classify Quality vs. Efficiency Pareto Analysis", fontsize=12, fontweight="bold")
     plt.tight_layout()
     plt.savefig(out, dpi=150)
     plt.close(fig)

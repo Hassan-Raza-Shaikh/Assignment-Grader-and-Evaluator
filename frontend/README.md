@@ -1,4 +1,4 @@
-# GradeAI marking app: front end
+# Classify marking app: front end
 
 React + TypeScript + Tailwind, built with Vite (DECISIONS D10). It talks only to the local server in
 `src/gradeai/api/`; nothing is loaded from the internet (system fonts, no CDNs).
@@ -16,7 +16,7 @@ npm run build   # type-checks, then writes the build into src/gradeai/api/static
 
 | Path | What it is |
 |---|---|
-| `src/api.ts` | Every server call. Adds the `X-GradeAI` header the server requires for changes. |
+| `src/api.ts` | Every server call. Adds the `X-Classify` header the server requires for changes. |
 | `src/types.ts` | Shapes of the server's JSON (mirror of `src/gradeai/api/app.py`). |
 | `src/state.tsx` | App-wide state: server status, the new-batch draft (kept in localStorage), reviewer name. |
 | `src/pages/` | One file per screen: batches, new batch (3 steps in `new/`), job progress, review, rubrics. |

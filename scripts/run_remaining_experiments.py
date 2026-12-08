@@ -1,4 +1,4 @@
-"""Resumable local/Colab runner for all remaining GradeAI experiments, optimization, and trust analysis.
+"""Resumable local/Colab runner for all remaining Classify experiments, optimization, and trust analysis.
 
 Skips any (config_name, seed) that already has metrics_test.json in experiments/results/
 and updates summary/ablations.csv incrementally after every completed run.

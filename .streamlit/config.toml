@@ -1,4 +1,4 @@
-# Streamlit settings for the GradeAI apps (read when `streamlit run` starts from the repo root).
+# Streamlit settings for the Classify apps (read when `streamlit run` starts from the repo root).
 
 [browser]
 # Streamlit sends anonymous usage statistics by default. This app handles student work, so nothing leaves.

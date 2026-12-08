@@ -1,4 +1,6 @@
-# GradeAI
+# Classify
+
+_Formerly GradeAI (D11). The Python package is still imported as `gradeai`._
 
 An explainable, rubric-aware multimodal deep learning system for assisted academic grading.
 AI341 Deep Neural Networks semester project, GIKI, Fall 2026. Track C (Multimodal). Deadline **18 December 2026**.
@@ -8,7 +10,7 @@ AI341 Deep Neural Networks semester project, GIKI, Fall 2026. Track C (Multimoda
 ## What it does
 
 An instructor uploads an assignment PDF and a batch of student submission PDFs (typed or handwritten).
-GradeAI extracts the questions, proposes a rubric for the instructor to approve, splits each submission
+Classify extracts the questions, proposes a rubric for the instructor to approve, splits each submission
 into per-question answers, and scores each answer criterion by criterion. Every mark comes with evidence
 from the submission, a calibrated confidence, and a "needs human review" flag when the model is unsure.
 The instructor reviews, overrides where needed, and exports a marksheet and per-student feedback PDFs.

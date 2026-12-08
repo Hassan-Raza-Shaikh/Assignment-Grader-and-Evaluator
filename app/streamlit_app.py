@@ -1,4 +1,4 @@
-"""GradeAI prototype (Streamlit). Run: streamlit run app/streamlit_app.py
+"""Classify prototype (Streamlit). Run: streamlit run app/streamlit_app.py
 
 5-page instructor workflow:
   1. Assignment Setup: upload assignment PDF, review extracted questions
@@ -16,8 +16,8 @@ import streamlit as st
 
 from state import list_assignments, list_trained_runs
 
-st.set_page_config(page_title="GradeAI — Assisted Grading", layout="wide")
-st.title("GradeAI — Explainable, Rubric-Aware Grading Assistant")
+st.set_page_config(page_title="Classify — Assisted Grading", layout="wide")
+st.title("Classify — Explainable, Rubric-Aware Grading Assistant")
 st.caption("AI341 Deep Neural Networks Prototype · Human-in-the-loop grading (trained DL scorer + SymPy/Docker verifiers)")
 
 col1, col2, col3 = st.columns(3)

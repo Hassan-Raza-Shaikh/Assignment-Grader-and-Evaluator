@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "gradeai/rubric.schema.json",
-  "title": "GradeAI rubric (spec Module B)",
+  "title": "Classify rubric (spec Module B)",
   "type": "object",
   "required": ["assignment_id", "rubric_version", "status", "questions"],
   "properties": {

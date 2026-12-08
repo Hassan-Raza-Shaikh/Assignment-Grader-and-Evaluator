@@ -1,7 +1,7 @@
 """Loader for the Short Answer Feedback (SAF) Communication Networks English dataset.
 
 Source: Short-Answer-Feedback/saf_communication_networks_english (CC-BY-4.0).
-Maps each answer to the common GradeAI schema using question-level holistic criterion C1.
+Maps each answer to the common Classify schema using question-level holistic criterion C1.
 """
 
 from __future__ import annotations

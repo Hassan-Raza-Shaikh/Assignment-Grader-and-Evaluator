@@ -1,4 +1,4 @@
-"""Shared database/session helpers for the GradeAI Streamlit prototype."""
+"""Shared database/session helpers for the Classify Streamlit prototype."""
 
 from __future__ import annotations
 

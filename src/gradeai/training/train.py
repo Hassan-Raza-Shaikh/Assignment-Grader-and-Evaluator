@@ -1,4 +1,4 @@
-"""Training and evaluation loops for GradeAI (spec §12)."""
+"""Training and evaluation loops for Classify (spec §12)."""
 
 from __future__ import annotations
 

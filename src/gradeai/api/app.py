@@ -1,4 +1,4 @@
-"""Local web server for the GradeAI marking app (DECISIONS D10).
+"""Local web server for the Classify marking app (DECISIONS D10).
 
 It is a thin layer: every endpoint calls the marking engine in gradeai.marking and returns JSON. The React
 front end (frontend/, built into ./static) is served from the same address, so the instructor opens one
@@ -6,7 +6,7 @@ page. Start it with  python scripts/serve.py  and it listens on 127.0.0.1 only.
 
 Safety rules kept here, because the server can read the instructor's files:
   * only host names localhost / 127.0.0.1 are answered (blocks "DNS rebinding" from a web page);
-  * every request that changes something must carry the X-GradeAI header, which a browser will not add
+  * every request that changes something must carry the X-Classify header, which a browser will not add
     to a request coming from another site, so a page open in another tab cannot trigger actions;
   * images and downloads are served only from inside the app's data folder.
 """
@@ -118,13 +118,13 @@ def create_app(work_dir: Path | None = None) -> FastAPI:
         finally:
             lock.release()
 
-    app = FastAPI(title="GradeAI", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    app = FastAPI(title="Classify", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
     @app.middleware("http")
     async def require_app_header(request: Request, call_next):
-        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-gradeai") != "1":
-            return JSONResponse({"detail": "Missing X-GradeAI header."}, status_code=403)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-classify") != "1":
+            return JSONResponse({"detail": "Missing X-Classify header."}, status_code=403)
         return await call_next(request)
 
     api = APIRouter(prefix="/api")

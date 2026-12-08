@@ -60,7 +60,7 @@ export default function Home() {
       ) : !runs.data?.length ? (
         <Empty icon={<ClipboardCheck className="size-6" />} title="No batches yet"
           action={<Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate('/new')}>Mark your first batch</Button>}>
-          Set up a rubric, point GradeAI at a folder of scanned or photographed scripts, and it reads and marks every answer.
+          Set up a rubric, point Classify at a folder of scanned or photographed scripts, and it reads and marks every answer.
           You check and approve everything before exporting.
         </Empty>
       ) : (

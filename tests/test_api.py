@@ -19,7 +19,7 @@ from gradeai.marking.rubric import rubric_problems
 from gradeai.marking.schemas import (Criterion, CriterionMark, Flag, GradedQuestion, Question, Rubric,
                                      StudentResult)
 
-H = {"X-GradeAI": "1"}
+H = {"X-Classify": "1"}
 
 
 def _rubric(approved: bool = True) -> Rubric:

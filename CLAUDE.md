@@ -1,8 +1,9 @@
 # CLAUDE.md: handoff for AI coding assistants
 
-You are picking up **GradeAI**, an AI341 (Deep Neural Networks) semester project at GIKI, due
+You are picking up **Classify**, an AI341 (Deep Neural Networks) semester project at GIKI, due
 **18 December 2026**. Read this file, then [docs/STATUS.md](docs/STATUS.md), before doing anything.
 The full specification is [docs/project_spec.md](docs/project_spec.md); treat it as the requirements.
+The project was called **GradeAI** until D11; the spec, older logs and the Python package (`gradeai`) keep that name.
 
 ## Start of every session
 

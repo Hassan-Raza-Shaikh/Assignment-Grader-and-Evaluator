@@ -1,5 +1,5 @@
 // Every call to the Python server goes through `request`, so the safety header and error handling live in
-// one place. The server only answers requests that carry X-GradeAI (see src/gradeai/api/app.py).
+// one place. The server only answers requests that carry X-Classify (see src/gradeai/api/app.py).
 
 import type {
   Job, Rubric, RunDetail, RunSummary, SavedRubric, ScanResult, Status,
@@ -33,13 +33,13 @@ function readError(body: unknown, status: number): ApiError {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  headers.set('X-GradeAI', '1')
+  headers.set('X-Classify', '1')
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   let res: Response
   try {
     res = await fetch(`/api${path}`, { ...init, headers })
   } catch {
-    throw new ApiError('Cannot reach the GradeAI server. Is it still running? Start it with: python scripts/serve.py', 0)
+    throw new ApiError('Cannot reach the Classify server. Is it still running? Start it with: python scripts/serve.py', 0)
   }
   const text = await res.text()
   const body = text ? JSON.parse(text) : null

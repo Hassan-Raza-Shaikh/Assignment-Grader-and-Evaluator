@@ -223,3 +223,19 @@ whatever work folder the app was started with; the trash is now next to the batc
 "check who this is" flags, since a person has checked; the change itself stays in the log. The review
 list keeps the order it had when the batch was opened, so clearing a flag does not move the student
 on screen.
+
+## D11: Rename the project from GradeAI to Classify
+Accepted · 2026-12-08 (the user's choice of name)
+
+**Decision:** Every name a person sees becomes Classify: the web app, the Streamlit screens, README,
+CLAUDE.md, the requirements spec, the model card, the rubric schema title, report and plot titles, and the
+app's request header (`X-Classify`). The Python package stays `gradeai` (and so do `GRADEAI_ALLOW_SHIFTED`,
+`data/` paths and the browser's saved-draft key). `docs/project_spec.md`, the plan PDF and dated log
+entries keep the old name because they record what was written at the time.
+
+**Why (requirement):** Presentation of the prototype and report (spec §20). Renaming the package would
+change every import and the module paths stored with past runs in `experiments/results/`, which would hurt
+reproducibility (CLAUDE.md rule 5) for no visible gain.
+
+**Trade-off:** Two names in the repo. README and CLAUDE.md say so in their first lines.
+

@@ -18,12 +18,12 @@ export default function Layout() {
   return (
     <div className="flex h-full">
       <aside className={cx('flex shrink-0 flex-col border-r border-slate-200 bg-white transition-[width]', fullBleed ? 'w-16' : 'w-60')}>
-        <Link to="/" className={cx('flex items-center gap-2.5 pb-5 pt-6', fullBleed ? 'justify-center px-0' : 'px-5')} title="GradeAI">
+        <Link to="/" className={cx('flex items-center gap-2.5 pb-5 pt-6', fullBleed ? 'justify-center px-0' : 'px-5')} title="Classify">
           <div className="grid size-8 place-items-center rounded-lg bg-brand-600 text-white shadow-sm">
             <BookOpenCheck className="size-[18px]" />
           </div>
           <div className={cx(fullBleed && 'hidden')}>
-            <div className="text-[15px] font-semibold leading-tight">GradeAI</div>
+            <div className="text-[15px] font-semibold leading-tight">Classify</div>
             <div className="text-[11px] text-slate-500">Handwritten script marking</div>
           </div>
         </Link>

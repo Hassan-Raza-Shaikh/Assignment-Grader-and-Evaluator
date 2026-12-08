@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM models for the GradeAI prototype (spec §17, extended with audit trail)."""
+"""SQLAlchemy ORM models for the Classify prototype (spec §17, extended with audit trail)."""
 
 from __future__ import annotations
 

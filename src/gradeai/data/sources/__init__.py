@@ -1,4 +1,4 @@
-"""Dataset-specific loaders converting raw public datasets into the common GradeAI schema."""
+"""Dataset-specific loaders converting raw public datasets into the common Classify schema."""
 
 from gradeai.data.sources.mohler import load_mohler
 from gradeai.data.sources.saf import load_saf

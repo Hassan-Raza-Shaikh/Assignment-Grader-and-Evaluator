@@ -1,4 +1,4 @@
-"""GradeAI marking app (DECISIONS D9). Run:  streamlit run webapp/app.py
+"""Classify marking app (DECISIONS D9). Run:  streamlit run webapp/app.py
 
 Steps: 1 Rubric -> 2 Submissions -> 3 Grade -> 4 Review & export.
 Everything runs on this computer: page images go to a local Ollama model, never to the internet.
@@ -25,7 +25,7 @@ from gradeai.marking.rubric import (RUBRIC_COLUMNS, draft_rubric, load_rubric, r
                                     rubric_to_rows, save_rubric)
 from gradeai.marking.run import WORK_DIR, run_batch
 
-st.set_page_config(page_title="GradeAI", page_icon="📝", layout="wide")
+st.set_page_config(page_title="Classify", page_icon="📝", layout="wide")
 ss = st.session_state
 for key, value in {"rubric_rows": [], "rubric": None, "subs": None, "folder": "", "selected": []}.items():
     ss.setdefault(key, value)
@@ -143,7 +143,7 @@ if "flash" in ss:
 # ---------------- sidebar ----------------
 
 with st.sidebar:
-    st.title("📝 GradeAI")
+    st.title("📝 Classify")
     st.caption("Marks handwritten scripts against your rubric. Runs entirely on this computer.")
     try:
         vision = [m for m in list_local_models() if any(h in m for h in VISION_HINTS)]
