@@ -24,9 +24,11 @@ These come from the course brief and the spec. Breaking any of them can cost mar
 
 1. **Never invent results.** No made-up datasets, labels, metrics, citations, licenses, or "completed"
    experiments. A number appears in a report only if a results file in `experiments/results/` produced it.
-2. **The research model is the point.** The trained scorer in `src/gradeai/models/` produces marks.
-   The LLM only drafts rubrics and verbalises feedback from recorded decisions. Do not turn the project
-   into an LLM API wrapper.
+2. **The research model is the point.** The trained scorer in `src/gradeai/models/` is the research
+   contribution (ablations, calibration, efficiency, robustness). Since D9 the app's marks are proposed
+   by a *local* vision-language model and the trained scorer re-scores every answer as an independent
+   second opinion that flags disagreements. Keep it in the loop, report the comparison, and never send
+   student work to a cloud LLM.
 3. **Shifted test set is locked.** Never train, tune, early-stop, threshold, calibrate, or select models
    on it. Access goes through `gradeai.data.shifted.load_shifted_test()`, which needs
    `GRADEAI_ALLOW_SHIFTED=1` and logs every access. Report it once at the end.
@@ -52,19 +54,18 @@ These come from the course brief and the spec. Breaking any of them can cost mar
 ## Architecture in one picture
 
 ```text
-assignment PDF ──► documents/pdf_extract ──► questions ──► grading/rubric_generator (LLM, optional)
-                                                                   │
-                                                     instructor edits + approves rubric
-                                                                   │
-submission PDFs ─► documents/pdf_extract + ocr ─► documents/segmentation ─► per-question answers
-                                                                   │
-                                   grading/engine  (per answer × criterion)
-                      ┌────────────────────┼─────────────────────┐
-             models/ (trained scorer)  math_verifier (SymPy)  code_runner (Docker sandbox)
-                      └────────────────────┼─────────────────────┘
-                           evaluation/calibration ─► grading/review_policy (accept / send to review)
-                                                                   │
-                     instructor review in app/ ─► reporting/ (marksheet .xlsx, feedback .pdf, analytics)
+App (D9, src/gradeai/marking/ + webapp/), all local via Ollama:
+question paper (+ answer key) ─► rubric.draft_rubric (VLM) ─► instructor edits + approves rubric
+folder of PDFs/photos (any nesting) ─► ingest (group per student, render pages)
+   ─► grader.transcribe_page (VLM reads handwriting per page) ─► answers per question part
+   ─► grader.grade_answer (VLM, per part × criterion: marks + reason + quoted evidence)
+   ─► second_opinion (trained scorer from models/) ─► flags on big disagreement
+   ─► consistency (near-duplicates + cross-student VLM moderation) ─► flags
+   ─► instructor review/overrides in webapp ─► export (Excel: Marks, Deductions, Answers, Flags, Rubric)
+
+Research (unchanged): data/ ─► models/ (TextEncoder → optional VisualEncoder → Fusion → ScoringHead)
+   ─► training/ ─► evaluation/ (calibration, rejection, robustness, shifted) ─► optimize/ (INT8, distill)
+The old typed-PDF prototype (app/, grading/engine.py, documents/) is kept but no longer the main app.
 ```
 
 Model (spec §9): `TextEncoder(question, criterion, answer)` → optional `VisualEncoder(crop)` → `Fusion`
@@ -89,7 +90,9 @@ Model (spec §9): `TextEncoder(question, criterion, answer)` → optional `Visua
 pip install -r requirements.txt && pip install -e .   # setup
 pytest                                                # tests
 python scripts/train.py --config configs/experiments/baseline_minilm.yaml --seed 0
-streamlit run app/streamlit_app.py
+streamlit run webapp/app.py                           # marking app (needs Ollama + a vision model)
+ollama pull qwen3-vl:8b                               # local vision model (others: mistral-small3.2:24b, qwen3-vl:30b)
+docker pull python:3.11-slim                          # code-question sandbox image
 ```
 
 ## Course deliverables and marks (spec §20)

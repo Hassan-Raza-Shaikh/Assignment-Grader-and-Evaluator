@@ -1,0 +1,4 @@
+model,students_identified,students,parts_scored,mae_marks,exact_match_pct,within_half_mark_pct,second_opinion_mae,pages,flags,minutes,sec_per_page,run_dir,identity_read_from_page,timing_run_dir,wrong_parts,wrong_parts_flagged,correct_parts_flagged,cached
+qwen3-vl:8b-instruct,4,4,16,0.062,93.8,93.8,0.767,8,9,6.99,52.5,/Users/hassan/Projects/Assignment Grader and Evaluator/data/marking/runs/20261208-030140_qwen3-vl_8b-instruct,4.0,20261208-030140_qwen3-vl_8b-instruct,1.0,1.0,4.0,False
+qwen3-vl:30b-a3b-instruct,4,4,16,0.125,87.5,87.5,0.767,8,4,5.82,43.6,/Users/hassan/Projects/Assignment Grader and Evaluator/data/marking/runs/20261208-030840_qwen3-vl_30b-a3b-instruct,4.0,20261208-030840_qwen3-vl_30b-a3b-instruct,2.0,2.0,2.0,False
+mistral-small3.2:24b,4,4,16,0.781,56.2,62.5,0.75,8,15,56.34,422.5,/Users/hassan/Projects/Assignment Grader and Evaluator/data/marking/runs/20261208-061629_mistral-small3.2_24b,2.0,20261208-061629_mistral-small3.2_24b,7.0,7.0,3.0,False

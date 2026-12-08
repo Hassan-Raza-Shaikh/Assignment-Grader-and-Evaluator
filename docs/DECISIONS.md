@@ -131,3 +131,44 @@ is evaluated on the shifted set once. The runner refuses to repeat it if
 2026-12-03. The project owner chose to also evaluate the fine-tuned model, so this is a second look. The
 report must disclose both evaluations, say which model was chosen first, and must not pick the final
 model by comparing shifted-set scores.
+
+## D9: Rebuild the grading app around a local vision-language model; trained scorer as second opinion
+Accepted by the project owner · 2026-12-07
+
+**Decision:** The instructor-facing app is rebuilt as a new pipeline in `src/gradeai/marking/` with a
+new app in `webapp/`. A vision-language model (VLM) running locally through Ollama reads each page
+image (handwriting, maths, diagrams), drafts or structures the rubric, transcribes answers per question
+part and proposes marks per criterion with a reason that quotes the student's work. A second text-only
+pass checks consistency across students for each question. The trained D6/D7 scorer independently scores
+every transcribed answer, and any large disagreement is flagged for the instructor. Input is a folder,
+scanned recursively. Output is an Excel workbook with marks, per-criterion deductions with reasons, and
+flags. Candidate local models: `qwen3-vl:8b`, `mistral-small3.2:24b`, `qwen3-vl:30b`, compared on the same
+batch. The old `app/` prototype stays in the repository but is no longer the main app.
+
+**Why:** Real submissions are handwritten. The old pipeline needed a PDF text layer (no OCR was
+installed, and OCR handles handwriting poorly), and the trained scorer alone gives near-constant marks
+(test QWK 0.12–0.19), so the app could not grade real work. The owner's goal is an app that does what
+their manual VLM grading chat does. Student data must not leave this computer, so the VLM runs locally
+rather than through a cloud API (CLAUDE.md rule 6).
+
+**Course requirement served:** prototype (spec §20, 10 marks), handwriting input, grounded explanations
+(rule 8), and keeping the trained model in the loop as the research component (rule 2). The trained
+model is now a checker rather than the sole marker. The report must say this plainly and compare the two.
+
+**Trade-off:** This departs from rule 2 as written ("the trained scorer produces marks"). The owner chose it
+knowing the course risk; the viva answer is that the neural-network research (ablations, calibration,
+efficiency, robustness) is unchanged and the trained scorer is used as an independent check. A local
+VLM is weaker and slower than a cloud model, so more items will be sent to review. VLM marks are not
+deterministic across models, so every result records which model produced it.
+
+**Addendum 2026-12-08 (model choice and moderation filter):** Default model is `qwen3-vl:8b-instruct`.
+The default `qwen3-vl` tags are "thinking" variants that ignore `think:false`; they returned empty replies
+and once stalled for about an hour, so only the `-instruct` tags are used. On the synthetic batch (16 parts,
+`experiments/results/summary/vlm_comparison/samples.csv`) the 8b-instruct model had the lowest mark error
+(MAE 0.062) at 50.5 s/page; `qwen3-vl:30b-a3b-instruct` had MAE 0.125 at 43.0 s/page (faster, needs about
+19 GB of memory); `mistral-small3.2:24b` had MAE 0.219 at 100.2 s/page. The 30b model listed almost every student as a
+moderation "issue" while calling the mark fair, so a moderation issue now needs a suggested mark and is
+kept only if that mark differs by at least max(0.5, 10% of the question). The trade-off: the 30b moderator
+now raises no flags on this batch, so it relies on the second-opinion and low-confidence flags. Synthetic
+results only; the choice must be re-checked on real handwriting.
+

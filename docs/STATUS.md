@@ -8,6 +8,8 @@ Update this file at the end of every working session. Tick items, add a session 
 
 ## Next up
 
+→ **Test the new handwritten marking app (D9) on a real folder of scripts, then Phase 7.** The local VLM app (`webapp/app.py`, `src/gradeai/marking/`) works end to end on a synthetic batch (Phase 6b). It still needs a real handwritten batch with instructor marks to measure accuracy honestly; synthetic font "handwriting" is easier than real handwriting.
+
 → **Phase 7: Technical report (≤ 12 pages), model card, clean-clone reproducibility check, and viva prep.** All local training, 3-seed ablations, INT8 quantization, TinyBERT distillation, calibration/robustness, and single-shot locked shifted evaluation are complete.
 
 Before writing the report, the team must decide two things from the 2026-12-04 fine-tuned results (`experiments/results/summary/finetune/`):
@@ -86,6 +88,18 @@ Before writing the report, the team must decide two things from the 2026-12-04 f
 - [x] Excel marksheet + feedback PDF export + class analytics (`reporting/{marksheet,feedback_pdf,analytics}.py`, `app/pages/5_Results_and_Exports.py`)
 - [x] Synthetic demo files (`sample_data/`) + end-to-end tests (`tests/test_pipeline_and_reporting.py`)
 
+## Phase 6b: Handwritten marking app (D9, 7 – 8 Dec)
+
+- [x] Local VLM marking pipeline (`src/gradeai/marking/`): folder intake with nested subfolders (each PDF = one student, loose images in one folder = one student), page rendering, per-page handwriting transcription, per-part rubric grading with reason + evidence quote, disk cache, flags (illegible, missing, low confidence, model disagreement, near-duplicate, cross-student inconsistency, unmapped text, identity)
+- [x] Rubric drafting from the question paper (+ optional key) by the VLM; instructor edits and approves before grading
+- [x] Trained scorer (fine-tuned final model) re-scores each part as a second opinion and flags large gaps
+- [x] Excel export: Marks, Deductions (per student × part × criterion: max, awarded, lost, reason, evidence), Answers, Flags, Rubric
+- [x] Streamlit app (`webapp/app.py`): Rubric → Submissions → Grade → Review & export; instructor mark changes need a reason, are logged in `results.json` `overrides`, and rewrite the Excel file (checked in the browser 2026-12-08)
+- [x] Local-only guard: `marking/llm.py` refuses any non-localhost model endpoint
+- [x] Synthetic comparison batch (`scripts/make_sample_batch.py`, 4 students, 8 pages, 16 parts) and `scripts/compare_vlms.py` → `experiments/results/summary/vlm_comparison/samples.csv`
+- [ ] Real handwritten batch with instructor marks (path from the team) → accuracy on real scripts
+- [x] `qwen3-vl:30b-a3b-instruct` row in the comparison; moderation filter for no-change issues (D9 addendum)
+
 ## Phase 7: Submission (17 – 18 Dec)
 
 - [ ] IEEE report (≤ 12 pages)
@@ -112,3 +126,5 @@ Before writing the report, the team must decide two things from the 2026-12-04 f
 | 2026-12-04 | Split-gap analysis (Claude Code) | Added `scripts/analyze_split_gap.py` and `reports/split_gap_analysis.md`: decomposed pooled QWK into between-question and within-question parts on val/test only. Rejected the paraphrase-memorisation hypothesis. Disclosed one direct read of shifted-set label/source counts that bypassed the logged loader. No model re-run, nothing committed. |
 | 2026-12-07 | App check (Claude Code) | Walked all 5 app pages in a browser with the synthetic demo: setup, rubric approval, batch grading with the fine-tuned model (T=3.06, threshold 0.60; 6 criterion marks, 4 flagged), review override with audit log, analytics, Excel marksheet and feedback PDFs all work. Fixed: (1) overrides now append an 'Instructor review … Reason' line to the feedback so student PDFs show the final decision; (2) the Docker code sandbox uses `--pull never` and reports a missing image clearly instead of a false student timeout. Setup step: run `docker pull python:3.11-slim` once. Observed for the report: the model proposes ~2.7/4 even for wrong answers; the low-confidence review flag catches them. |
 | 2026-12-07 | Code sandbox check (Claude Code) | Pulled `python:3.11-slim` (215 MB unpacked). Ran real student code in the sandbox: correct/wrong code scored per test, infinite loop stopped at 5 s, network call failed with `URLError`, writes to the read-only mount refused. Fixed a leak: a timed-out container kept running after the CLI was killed; containers are now named and `docker kill`ed on timeout (test added). |
+| 2026-12-08 | Handwritten marking app, D9 (Claude Code) | Rebuilt the app around a local vision-language model via Ollama (student work never leaves the computer): `src/gradeai/marking/`, `webapp/app.py`, `scripts/{mark_folder,make_sample_batch,compare_vlms}.py`, 8 tests (`pytest` 43 passed). Synthetic batch, 16 parts (`summary/vlm_comparison/samples.csv`): `qwen3-vl:8b-instruct` 93.8% exact, MAE 0.062 marks, 50.5 s/page, 4/4 students identified; `mistral-small3.2:24b` 75.0% exact, MAE 0.219, 100.2 s/page; trained-scorer second opinion MAE 0.767–0.783. Qwen3-VL default tags are thinking models that ignore `think:false` and stalled for about an hour, so the app defaults to the `-instruct` tags. Checked the instructor mark change in the browser: JSON, overrides log and Excel all update. Synthetic only; not yet tested on real handwriting. Uncommitted. |
+| 2026-12-08 | VLM comparison + moderation fix (Claude Code) | Added `qwen3-vl:30b-a3b-instruct` (19 GB) to the synthetic comparison: 87.5% exact, MAE 0.125, 43.0 s/page. Its consistency check flagged 10 of 16 parts while calling most marks fair; moderation issues now need a suggested mark that really differs (`consistency.keep_issue`, test added). `compare_vlms.py` now reports how many wrong marks got a flag and keeps uncached timings (`cached`, `timing_run_dir`; cache hits are recorded in run metadata). On this batch every wrong mark had at least one flag: 8b 1/1 (4 of 15 correct parts also flagged), 30b 2/2 (2 of 14), mistral 4/4 (3 of 12). Review tab: the reason box now clears after a save. `pytest` 44 passed. Synthetic only. Uncommitted. |

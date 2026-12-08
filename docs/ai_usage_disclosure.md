@@ -18,3 +18,4 @@ changes code or documents.
 | 2026-12-04 | Claude Code | Apple-GPU device selection, backbone/head optimizer split, INT8 engine fix, fine-tuned config family, fine-tune experiment runner, DECISIONS D7–D8 | _fill in_ |
 | 2026-12-04 | Claude Code | `app/state.py` final-model selection, `scripts/analyze_split_gap.py`, `reports/split_gap_analysis.md` | _fill in_ |
 | 2026-12-07 | Claude Code | Override note in feedback (`db/models.py`), sandbox image check and `--pull never` (`grading/code_runner.py`), two tests | _fill in_ |
+| 2026-12-08 | Claude Code | Local VLM marking app (D9): `src/gradeai/marking/*`, `webapp/app.py`, `scripts/{mark_folder,make_sample_batch,compare_vlms}.py`, `tests/test_marking.py` | _fill in_ |

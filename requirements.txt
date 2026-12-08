@@ -20,6 +20,7 @@ pyyaml>=6.0
 
 # Documents + verification
 pymupdf>=1.24
+pillow-heif>=1.8    # iPhone .HEIC photos of scripts
 opencv-python-headless>=4.9
 sympy>=1.12
 
