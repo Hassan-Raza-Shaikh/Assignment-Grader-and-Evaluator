@@ -83,11 +83,17 @@ def ask(
         user["images"] = [_encode_image(p) for p in images]
     messages.append(user)
 
+    first = list(messages)
     last_err = ""
-    for attempt in range(2):
+    temperature = 0.0
+    for attempt in range(3):
         if attempt == 1:
             messages.append({"role": "user", "content": f"Your last reply was invalid: {last_err[:500]}. "
                                                          "Reply again with JSON that matches the schema exactly."})
+        elif attempt == 2:
+            # Some models (seen with mistral-small3.2) repeat the same broken JSON when shown it again;
+            # a clean start with a little randomness usually gets a valid reply.
+            messages, temperature = list(first), 0.3
         payload = {
             "model": model,
             "messages": messages,
@@ -95,7 +101,7 @@ def ask(
             "stream": False,
             "think": False,  # we want the answer, not a long hidden chain of thought
             # max_tokens caps runaway generations (a stuck model otherwise runs until the timeout)
-            "options": {"temperature": 0, "num_ctx": num_ctx, "num_predict": max_tokens},
+            "options": {"temperature": temperature, "num_ctx": num_ctx, "num_predict": max_tokens},
         }
         try:
             r = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=timeout)

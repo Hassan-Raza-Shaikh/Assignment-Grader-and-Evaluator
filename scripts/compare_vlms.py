@@ -12,12 +12,13 @@ must be labelled synthetic in the report: typed handwriting fonts are easier tha
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
 from gradeai.marking.rubric import load_rubric
-from gradeai.marking.run import run_batch
+from gradeai.marking.run import WORK_DIR, run_batch
 from gradeai.utils.paths import RESULTS_DIR
 
 OUT = RESULTS_DIR / "summary" / "vlm_comparison"
@@ -77,7 +78,8 @@ def main() -> None:
     summary = []
     for model in a.models:
         print(f"\n=== {model} ===", flush=True)
-        res = run_batch(batch / "scripts", rubric, model=model,
+        out = WORK_DIR / "experiment_runs" / f"{datetime.now():%Y%m%d-%H%M%S}_{batch.name}_{model.replace(':', '_')}"
+        res = run_batch(batch / "scripts", rubric, model=model, out_dir=out,  # kept out of the app's batch list
                         progress=lambda f, m: print(f"[{f:5.1%}] {m}", flush=True))
         stats, detail = score_run(res["results"], expected, res["flags"])
         detail.to_csv(OUT / f"{batch.name}_{model.replace(':', '_')}_detail.csv", index=False)

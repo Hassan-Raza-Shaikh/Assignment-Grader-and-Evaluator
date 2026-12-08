@@ -28,7 +28,7 @@ class Question(BaseModel):
 
 
 class Rubric(BaseModel):
-    title: str = ""
+    title: str = Field(default="", description="Assignment / quiz name if one is given")
     questions: list[Question]
     approved: bool = False
     notes: str = Field(default="", description="General marking instructions from the instructor")
@@ -116,8 +116,14 @@ class StudentResult(BaseModel):
     source_files: list[str]
     pages: int
     page_images: list[str] = Field(default_factory=list)  # rendered pages of THIS student (matters after a split)
+    unread_pages: list[int] = Field(default_factory=list)  # 1-based pages the model failed to read: marks incomplete
     questions: list[GradedQuestion]
     model: str
+
+    @property
+    def complete(self) -> bool:
+        """False if any page could not be read; its marks must not be reported as if final."""
+        return not self.unread_pages
 
     @property
     def total(self) -> float:

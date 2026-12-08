@@ -1,0 +1,15 @@
+# Streamlit settings for the GradeAI apps (read when `streamlit run` starts from the repo root).
+
+[browser]
+# Streamlit sends anonymous usage statistics by default. This app handles student work, so nothing leaves.
+gatherUsageStats = false
+
+[client]
+# Hide the developer menu and the "Deploy" button; instructors only need the app itself.
+toolbarMode = "minimal"
+
+[theme]
+primaryColor = "#2457c5"
+borderColor = "#d9dee7"
+showWidgetBorder = true
+baseRadius = "medium"

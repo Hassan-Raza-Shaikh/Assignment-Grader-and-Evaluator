@@ -21,6 +21,25 @@ from gradeai.utils.paths import DATA_DIR
 WORK_DIR = DATA_DIR / "marking"  # git-ignored: rendered pages, cached model replies, outputs
 
 
+CACHE_DIR = WORK_DIR / "cache"
+
+
+def load_scorer():
+    """The trained research model used as a second opinion, or None if its weights are not on this computer."""
+    from gradeai.marking.second_opinion import TrainedScorer, default_run
+    found = default_run()
+    return TrainedScorer(found[0], temperature=found[1]) if found else None
+
+
+def check_model(model: str) -> None:
+    """Fail before any work if the model is missing (e.g. a typo), and free memory held by other models."""
+    installed = list_local_models()
+    if model not in installed and f"{model}:latest" not in installed:
+        raise LLMError(f"Model '{model}' is not installed. Installed: {', '.join(installed) or 'none'}. "
+                       f"Run: ollama pull {model}")
+    unload_other_models(keep=model)
+
+
 def run_batch(
     folder: str | Path,
     rubric: Rubric,
@@ -34,26 +53,17 @@ def run_batch(
     """Grade every submission under `folder` against an approved rubric and write the workbook."""
     if not rubric.approved:
         raise ValueError("Approve the rubric before grading.")
-    installed = list_local_models()  # fail now, not after every page has failed (e.g. a typo in the name)
-    if model not in installed and f"{model}:latest" not in installed:
-        raise LLMError(f"Model '{model}' is not installed. Installed: {', '.join(installed) or 'none'}. "
-                       f"Run: ollama pull {model}")
-    unload_other_models(keep=model)
+    check_model(model)
     report = progress or (lambda _f, _m: None)
     started = time.time()
     subs = submissions if submissions is not None else find_submissions(folder)
     if not subs:
         raise ValueError(f"No PDFs or images found under {folder}")
-    cache_dir = WORK_DIR / "cache"
+    cache_dir = CACHE_DIR
     out_dir = Path(out_dir) if out_dir else WORK_DIR / "runs" / f"{datetime.now():%Y%m%d-%H%M%S}_{model.replace(':', '_')}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    scorer = None
-    if use_second_opinion:
-        from gradeai.marking.second_opinion import TrainedScorer, default_run
-        found = default_run()
-        if found:
-            scorer = TrainedScorer(found[0], temperature=found[1])
+    scorer = load_scorer() if use_second_opinion else None
 
     results: list[StudentResult] = []
     flags: list[Flag] = []
@@ -63,9 +73,10 @@ def run_batch(
         base = i / n
         report(base, f"Preparing {sub.student_id} ({i + 1}/{n})")
         render_submission(sub, cache_dir / "pages")
-        step = (lambda m, b=base: report(b, m))
-        trs, read_flags = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
-        flags.extend(read_flags)
+        def step(m: str, b: float = base) -> None:
+            report(b, m)
+
+        trs, _ = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
         for part, part_trs in split_by_identity(sub, trs):  # one file can hold several students
             res, f = grade_transcribed(part, part_trs, rubric, model=model, cache_dir=cache_dir,
                                        scorer=scorer, on_step=step)

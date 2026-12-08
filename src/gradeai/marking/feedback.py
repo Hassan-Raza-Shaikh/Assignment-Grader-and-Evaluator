@@ -98,6 +98,8 @@ def write_feedback_zip(results: list[StudentResult], rubric: Rubric, out_dir: Pa
     used: set[str] = set()
     pdfs = []
     for r in results:
+        if not r.complete:
+            continue  # marks are not final while a page is unread; the app says so and offers a retry
         stem = _safe("_".join(x for x in (r.roll_number, r.student_name) if x) or r.student_id)
         while stem in used:  # two students with the same name/roll must not overwrite each other
             stem += "_2"

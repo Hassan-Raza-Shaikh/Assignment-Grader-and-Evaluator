@@ -20,6 +20,7 @@ from gradeai.marking.schemas import Flag, Rubric, StudentResult
 
 HEADER_FILL = PatternFill("solid", fgColor="DDE3EA")
 FLAG_FILL = PatternFill("solid", fgColor="FCE8C8")
+INCOMPLETE_FILL = PatternFill("solid", fgColor="F8C9C4")
 
 
 def build_tables(results: list[StudentResult], flags: list[Flag], rubric: Rubric) -> dict[str, pd.DataFrame]:
@@ -36,6 +37,8 @@ def build_tables(results: list[StudentResult], flags: list[Flag], rubric: Rubric
         row["Out of"] = rubric.total_marks
         row["%"] = round(100 * r.total / rubric.total_marks, 1) if rubric.total_marks else None
         row["Flags"] = flag_count.get(r.student_id, 0)
+        row["Status"] = ("Complete" if r.complete else
+                         f"INCOMPLETE: page(s) {', '.join(map(str, r.unread_pages))} not read; retry in the app")
         marks_rows.append(row)
 
         for gq in r.questions:
@@ -102,4 +105,10 @@ def write_workbook(results: list[StudentResult], flags: list[Flag], rubric: Rubr
             for row in ws.iter_rows(min_row=2):
                 if (row[flags_col - 1].value or 0) > 0:
                     row[flags_col - 1].fill = FLAG_FILL
+        status_col = next((c.column for c in ws[1] if c.value == "Status"), None)
+        if status_col:
+            for row in ws.iter_rows(min_row=2):
+                if str(row[status_col - 1].value).startswith("INCOMPLETE"):
+                    for cell in row:  # whole row red, so an unfinished mark is never copied as final
+                        cell.fill = INCOMPLETE_FILL
     return path

@@ -279,6 +279,9 @@ def grade_transcribed(
     last_qid = ""  # question the previous page ended on, for unlabeled text at the top of a page
     for i, tr in enumerate(trs, 1):
         if tr is None:
+            flags.append(Flag(student_id=sub.student_id, kind="llm_error",
+                              detail=f"Page {i} could not be read by the model, so this student's marks are "
+                                     "INCOMPLETE. Use 'Retry unread pages' in Review."))
             continue
         page_name, page_roll = page_identity(tr)
         name, roll = name or page_name, roll or page_roll
@@ -306,7 +309,7 @@ def grade_transcribed(
         if not answer:
             flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="missing_answer",
                               detail="No answer found for this part (blank, or written under another label)."))
-        note(f"{sub.student_id}: marking {q.id}")
+        note(f"{name or sub.student_id}: marking Q{q.id}")
         try:
             g = grade_answer(q, answer, rubric.notes, model=model, cache_dir=cache_dir)
         except LLMError as exc:
@@ -329,8 +332,8 @@ def grade_transcribed(
             gap = abs(gq.second_opinion - gq.awarded)
             if gap > max(1.0, 0.3 * q.max_marks):
                 flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="model_disagreement",
-                                  detail=f"VLM gave {gq.awarded}, trained scorer gave {gq.second_opinion} "
-                                         f"(of {q.max_marks})."))
+                                  detail=f"Marking model gave {gq.awarded:g}, our trained scorer gave "
+                                         f"{gq.second_opinion:g} (out of {q.max_marks:g}). Check the answer."))
         graded.append(gq)
 
     if not name and not roll:
@@ -340,6 +343,7 @@ def grade_transcribed(
         student_id=sub.student_id, student_name=name, roll_number=roll,
         source_files=[str(f) for f in sub.files], pages=len(sub.pages),
         page_images=[str(p) for p in sub.pages], questions=graded, model=model,
+        unread_pages=[i for i, tr in enumerate(trs, 1) if tr is None],
     )
     return result, flags
 
@@ -353,6 +357,5 @@ def grade_submission(
     on_step: Callable[[str], None] | None = None,
 ) -> tuple[StudentResult, list[Flag]]:
     """Read and grade one submission as a single student (no splitting)."""
-    trs, read_flags = transcribe_submission(sub, rubric, model, cache_dir, on_step)
-    result, flags = grade_transcribed(sub, trs, rubric, model, cache_dir, scorer, on_step)
-    return result, read_flags + flags
+    trs, _ = transcribe_submission(sub, rubric, model, cache_dir, on_step)  # unread pages are flagged below
+    return grade_transcribed(sub, trs, rubric, model, cache_dir, scorer, on_step)

@@ -1,14 +1,18 @@
-"""Load a finished run, apply instructor overrides (logged), and rewrite the workbook."""
+"""Load a finished run, apply instructor overrides (logged), retry unread pages, and rewrite the outputs."""
 
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from gradeai.marking.export import write_workbook
 from gradeai.marking.feedback import write_feedback_zip
-from gradeai.marking.run import WORK_DIR
+from gradeai.marking.grader import grade_transcribed, transcribe_submission
+from gradeai.marking.ingest import Submission
+from gradeai.marking.run import CACHE_DIR, WORK_DIR, check_model, load_scorer
 from gradeai.marking.schemas import Flag, Rubric, StudentResult
 
 
@@ -41,6 +45,47 @@ class Run:
         crit.reason = f"{crit.reason} [Changed by {reviewer} to {new_marks:g}: {reason}]".strip()
         gq.awarded = round(sum(c.awarded for c in gq.criteria), 2)
 
+    @property
+    def label(self) -> str:
+        """Human name for the batch list, e.g. '8 Dec 2026, 06:16 · Sample Quiz · 4 students · qwen3-vl:8b-instruct'."""
+        when = self.meta.get("created", "")
+        try:
+            when = datetime.fromisoformat(when).strftime("%-d %b %Y, %H:%M")
+        except ValueError:
+            pass
+        bits = [when, self.rubric.title or "untitled", f"{len(self.results)} students", self.meta.get("model", "")]
+        return " · ".join(b for b in bits if b)
+
+    def incomplete(self) -> list[StudentResult]:
+        return [r for r in self.results if not r.complete]
+
+    def retry_incomplete(self, model: str | None = None, use_second_opinion: bool = True,
+                         progress: Callable[[str], None] | None = None) -> int:
+        """Re-read only the pages that failed and re-grade those students in place. Everything already read
+        comes from the cache, and other students' marks and overrides are untouched. Returns how many
+        students are now complete."""
+        model = model or self.meta["model"]
+        check_model(model)
+        scorer = load_scorer() if use_second_opinion else None
+        fixed = 0
+        for i, old in enumerate(self.results):
+            if old.complete:
+                continue
+            pages = [Path(p) for p in old.page_images if Path(p).exists()]
+            if not pages:
+                continue
+            sub = Submission(old.student_id, [Path(f) for f in old.source_files], pages=pages)
+            trs, _ = transcribe_submission(sub, self.rubric, model=model, cache_dir=CACHE_DIR, on_step=progress)
+            new, flags = grade_transcribed(sub, trs, self.rubric, model=model, cache_dir=CACHE_DIR,
+                                           scorer=scorer, on_step=progress)
+            # Keep the split note (it came from the file, not from reading) and replace everything else.
+            keep = [f for f in self.flags if f.student_id == old.student_id and f.kind == "identity" and "held" in f.detail]
+            self.flags = [f for f in self.flags if f.student_id != old.student_id] + keep + flags
+            self.results[i] = new
+            fixed += new.complete
+        self.save()
+        return fixed
+
     def save(self) -> Path:
         (self.dir / "results.json").write_text(json.dumps({
             "meta": self.meta, "rubric": self.rubric.model_dump(),
@@ -50,8 +95,19 @@ class Run:
         return write_workbook(self.results, self.flags, self.rubric, self.dir / "marks.xlsx")
 
 
-def list_runs() -> list[Path]:
-    runs_dir = WORK_DIR / "runs"
+def list_runs(runs_dir: Path | None = None) -> list[Path]:
+    """Graded batches, newest first. Model-comparison runs live in WORK_DIR/experiment_runs and are not listed."""
+    runs_dir = runs_dir or WORK_DIR / "runs"
     if not runs_dir.exists():
         return []
     return sorted((p for p in runs_dir.iterdir() if (p / "results.json").exists()), reverse=True)
+
+
+def remove_run(run_dir: Path) -> Path:
+    """Move a batch to WORK_DIR/trash instead of deleting it, so a mis-click can be undone."""
+    trash = WORK_DIR / "trash"
+    trash.mkdir(parents=True, exist_ok=True)
+    target = trash / run_dir.name
+    if target.exists():
+        target = trash / f"{run_dir.name}_{datetime.now():%H%M%S}"
+    return Path(shutil.move(str(run_dir), str(target)))

@@ -19,3 +19,4 @@ changes code or documents.
 | 2026-12-04 | Claude Code | `app/state.py` final-model selection, `scripts/analyze_split_gap.py`, `reports/split_gap_analysis.md` | _fill in_ |
 | 2026-12-07 | Claude Code | Override note in feedback (`db/models.py`), sandbox image check and `--pull never` (`grading/code_runner.py`), two tests | _fill in_ |
 | 2026-12-08 | Claude Code | Local VLM marking app (D9): `src/gradeai/marking/*`, `webapp/app.py`, `scripts/{mark_folder,make_sample_batch,compare_vlms}.py`, `tests/test_marking.py` | _fill in_ |
+| 2026-12-08 | Claude Code | Messy-folder batch and handling (split by identity, continuation text, incomplete students and retry, model unloading), feedback PDFs (`marking/feedback.py`), app polish (`webapp/app.py`, `.streamlit/config.toml`), D9 second addendum | _fill in_ |

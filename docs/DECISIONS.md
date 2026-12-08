@@ -165,10 +165,29 @@ deterministic across models, so every result records which model produced it.
 The default `qwen3-vl` tags are "thinking" variants that ignore `think:false`; they returned empty replies
 and once stalled for about an hour, so only the `-instruct` tags are used. On the synthetic batch (16 parts,
 `experiments/results/summary/vlm_comparison/samples.csv`) the 8b-instruct model had the lowest mark error
-(MAE 0.062) at 50.5 s/page; `qwen3-vl:30b-a3b-instruct` had MAE 0.125 at 43.0 s/page (faster, needs about
-19 GB of memory); `mistral-small3.2:24b` had MAE 0.219 at 100.2 s/page. The 30b model listed almost every student as a
+(MAE 0.062) at 52.5 s/page; `qwen3-vl:30b-a3b-instruct` had MAE 0.125 at 43.6 s/page (faster, needs about
+19 GB of memory); `mistral-small3.2:24b` had MAE 0.781 at 422.5 s/page, but that run swapped memory because
+the 30b model was still loaded and several pages failed, so its row is not a fair measure (see the second
+addendum). The 30b model listed almost every student as a
 moderation "issue" while calling the mark fair, so a moderation issue now needs a suggested mark and is
 kept only if that mark differs by at least max(0.5, 10% of the question). The trade-off: the 30b moderator
 now raises no flags on this batch, so it relies on the second-opinion and low-confidence flags. Synthetic
 results only; the choice must be re-checked on real handwriting.
 
+**Addendum 2026-12-08 (messy folders, incomplete students):** Real folders arrive messy, so a synthetic
+"messy" batch (`scripts/make_messy_batch.py`: 9 students; three students in one scanned PDF, two students'
+photos loose in one folder, iPhone HEIC, EXIF-rotated and sideways pages, an unlabeled continuation, a
+blank page, a faint unnamed script, junk files) was added. Three changes came from it. (1) A file is split
+into several students wherever a page shows a clearly different name or roll number
+(`grader.split_by_identity`); the split is flagged so the instructor can check it. (2) Text at the top of a
+page with no question label is joined to the question the previous page ended on (`continuation` field,
+prompt v3). (3) If the model cannot read a page after three tries, the student is marked INCOMPLETE (red row
+in Excel, no feedback PDF) and the Review tab offers "Retry unread pages", instead of silently giving 0
+marks. Before grading, other loaded models are unloaded, because two large models at once made a 32 GB
+machine swap (this is what distorted the Mistral timings). Results (`summary/vlm_comparison/messy.csv`, 36
+parts): 8b-instruct 91.7% exact, MAE 0.069, 44.3 s/page, 9/9 students found; 30b-a3b-instruct 94.4%, MAE
+0.056, 35.5 s/page, 9/9; Mistral 55.0%, MAE 0.6, found 6 students (timing distorted by swapping). Course
+requirement: robustness and failure analysis (spec §20, 20 marks) and the prototype (10 marks). Trade-off: a
+student who writes a different name on a later page would be split wrongly; the identity flag is the
+safeguard. Known gap seen on both batches: both Qwen models gave full method marks for a bare "x = 5" with no
+working, and no flag caught it. Synthetic data only.

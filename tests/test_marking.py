@@ -210,3 +210,33 @@ def test_identity_from_notes_ignores_negative_phrasing():
     assert grader.identity_from_notes("Name: Not visible. Roll No: illegible") == ("", "")
     assert grader.identity_from_notes("roll no: 21-CS-104, name: Sara Ahmed") == ("Sara Ahmed", "21-CS-104")
 
+
+
+def test_unread_page_marks_student_incomplete(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    import openpyxl
+
+    from gradeai.marking.export import write_workbook
+    from gradeai.marking.feedback import write_feedback_zip
+    from gradeai.marking.ingest import Submission
+
+    monkeypatch.setattr(grader, "ask", lambda *a, **k: QuestionGrade(question_id="x", confidence="high", criteria=[]))
+    sub = Submission("s", [Path("s.pdf")], pages=[Path("a.png"), Path("b.png")])
+    res, flags = grader.grade_transcribed(sub, [PageTranscription(student_name="Ali"), None], _rubric())
+    assert res.unread_pages == [2] and not res.complete
+    assert any(f.kind == "llm_error" and "INCOMPLETE" in f.detail for f in flags)
+    wb = openpyxl.load_workbook(write_workbook([res], flags, _rubric(), tmp_path / "m.xlsx"))
+    header = [c.value for c in wb["Marks"][1]]
+    assert wb["Marks"][2][header.index("Status")].value.startswith("INCOMPLETE")
+    write_feedback_zip([res], _rubric(), tmp_path)
+    assert not list((tmp_path / "feedback").glob("*.pdf"))   # no feedback for unfinished marks
+
+
+def test_fix_marks_normalises_labels_and_criterion_ids():
+    r = _fix_marks(Rubric(questions=[Question(id=x, text="t", max_marks=2,
+                                              criteria=[Criterion(id="Q1a", description="d", marks=2)])
+                                     for x in ["Q1", "Question 2a", "q.3", "2b", "Quiz"]]))
+    assert [q.id for q in r.questions] == ["1", "2a", "3", "2b", "Quiz"]
+    assert {q.criteria[0].id for q in r.questions} == {"C1"}
+

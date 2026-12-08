@@ -7,6 +7,7 @@ grading runs, which is what makes the later marks defensible.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from gradeai.marking.llm import DEFAULT_MODEL, ask
@@ -20,6 +21,7 @@ SYSTEM = (
 DRAFT_PROMPT = """Read the question paper in the images{key_clause}.
 
 Produce a marking rubric:
+- title: the assignment / quiz name printed on the paper (e.g. "AI341 Quiz 2"), or "" if none.
 - One entry per question or sub-part that receives marks, using the label as printed (e.g. "1", "2a", "3(ii)").
 - max_marks: the marks printed on the paper for that part. If none are printed, choose sensible marks and say so in notes.
 - criteria: 1 to 4 concrete, checkable criteria per part. Their marks must add up to max_marks.
@@ -28,6 +30,8 @@ Produce a marking rubric:
 
 TEXT_PROMPT = """Convert this marking scheme into the rubric structure. Keep every question, label, mark and
 criterion the instructor wrote; do not add or drop marks. Criteria marks must add up to each question's max_marks.
+Put the assignment name (if given) in title, and general instructions that apply to every question (for example
+"ignore spelling") in notes. Use the question labels as written, without a leading "Q" (Q2a -> 2a).
 
 Question paper text (may be empty):
 {paper}
@@ -53,8 +57,11 @@ def _fix_marks(rubric: Rubric) -> Rubric:
                 for c in q.criteria:
                     c.marks = share
             fixes.append(q.id)
+        # Labels as printed but without a "Q"/"Question" prefix (the app adds "Q" itself), and criteria named
+        # C1, C2, ... per question: models invent ids like "Q1a" that look like question parts.
+        q.id = re.sub(r"^(question|ques|q)\s*\.?\s*(?=\d)", "", q.id.strip(), flags=re.I) or q.id.strip()
         for i, c in enumerate(q.criteria, 1):
-            c.id = c.id.strip() or f"C{i}"
+            c.id = f"C{i}"
     if fixes:
         rubric.notes = (rubric.notes + f" [Auto-adjusted criterion marks to match max marks for: {', '.join(fixes)}]").strip()
     rubric.approved = False
