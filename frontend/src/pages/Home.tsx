@@ -15,7 +15,7 @@ export default function Home() {
 
   // Jobs that stopped part-way and were not resumed yet: offer to continue them.
   const stopped = (jobs.data ?? []).filter((j) => ['interrupted', 'cancelled', 'failed'].includes(j.status) && !j.resumed_by)
-    .filter((j) => !(runs.data ?? []).some((r) => r.id === j.run_id) || j.kind === 'retry')
+    .filter((j) => !(runs.data ?? []).some((r) => r.id === j.run_id) || j.kind !== 'grade')
 
   async function resume(id: string) {
     try {

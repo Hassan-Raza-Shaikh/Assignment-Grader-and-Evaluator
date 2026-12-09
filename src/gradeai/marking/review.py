@@ -10,7 +10,8 @@ from typing import Callable
 
 from gradeai.marking.export import write_workbook
 from gradeai.marking.feedback import write_feedback_zip
-from gradeai.marking.grader import grade_transcribed, transcribe_submission
+from gradeai.marking.grader import (WHOLE_PROBLEM_NOTE, _problem_and_part, grade_answer, grade_transcribed,
+                                    mark_flags, transcribe_submission)
 from gradeai.marking.ingest import Submission
 from gradeai.marking.run import CACHE_DIR, WORK_DIR, check_model, load_scorer
 from gradeai.marking.schemas import Flag, Rubric, StudentResult
@@ -111,6 +112,71 @@ class Run:
             fixed += new.complete
         self.save()
         return fixed
+
+    def corrections(self) -> dict[str, list[dict]]:
+        """Question id -> the instructor's mark changes on it (criterion level), each with the answer it was
+        made on. These state the instructor's standard; `remark_with_corrections` applies it to the rest."""
+        out: dict[str, list[dict]] = {}
+        for o in self.overrides:
+            if not o.get("criterion_id") or abs(float(o["old"]) - float(o["new"])) < 1e-9:
+                continue
+            try:
+                gq = next(g for g in self.student(o["student_id"]).questions if g.question_id == o["question_id"])
+            except StopIteration:
+                continue
+            out.setdefault(o["question_id"], []).append({**o, "answer": gq.answer_text})
+        return out
+
+    def remark_with_corrections(self, model: str | None = None,
+                                progress: Callable[[str], None] | None = None) -> int:
+        """Mark again, with the instructor's corrections as examples, every question the instructor has
+        corrected elsewhere, for students the instructor has not marked reviewed. A criterion the instructor
+        changed for this student is never touched. Page readings are reused, so only marking calls are made.
+        Returns how many parts changed; each run is logged in meta['remarks']."""
+        model = model or self.meta["model"]
+        check_model(model)
+        note = progress or (lambda _m: None)
+        corr = self.corrections()
+        mine = {(o["student_id"], o["question_id"], o["criterion_id"]) for o in self.overrides if o.get("criterion_id")}
+        changed = parts = 0
+        for r in self.results:
+            if r.student_id in self.reviewed or not r.complete:
+                continue
+            for gq in r.questions:
+                examples = [c for c in corr.get(gq.question_id, []) if c["student_id"] != r.student_id]
+                if not examples:
+                    continue
+                q = self.rubric.question(gq.question_id)
+                whole = any(f.student_id == r.student_id and f.question_id == q.id and f.kind == "missing_answer"
+                            and "marked against all of" in f.detail for f in self.flags)
+                text = gq.answer_text
+                if whole:
+                    text = WHOLE_PROBLEM_NOTE.format(number=_problem_and_part(q.id)[0], qid=q.id) + text
+                note(f"{r.student_name or r.student_id}: marking Q{q.id} again with your corrections")
+                g = grade_answer(q, text, self.rubric.notes, model=model, cache_dir=CACHE_DIR, corrections=examples)
+                new = {c.criterion_id: c for c in g.criteria}
+                before = gq.awarded
+                gq.criteria = [c if (r.student_id, q.id, c.criterion_id) in mine or c.criterion_id not in new
+                               else new[c.criterion_id] for c in gq.criteria]
+                gq.awarded = round(sum(c.awarded for c in gq.criteria), 2)
+                gq.comment, gq.confidence = g.comment, g.confidence
+                self.flags = [f for f in self.flags if not (f.student_id == r.student_id and f.question_id == q.id
+                                                            and f.kind in ("low_confidence", "model_disagreement"))]
+                self.flags += mark_flags(r.student_id, gq, q)
+                parts += 1
+                changed += abs(gq.awarded - before) > 1e-9
+        self.meta.setdefault("remarks", []).append({
+            "time": datetime.now().isoformat(timespec="seconds"), "model": model,
+            "corrections": sum(len(v) for v in corr.values()), "parts_marked": parts, "parts_changed": changed})
+        self.save()
+        return changed
+
+    def remark_candidates(self) -> int:
+        """How many parts `remark_with_corrections` would mark again (0 means the button has nothing to do)."""
+        corr = self.corrections()
+        return sum(1 for r in self.results if r.student_id not in self.reviewed and r.complete
+                   for gq in r.questions
+                   if any(c["student_id"] != r.student_id for c in corr.get(gq.question_id, [])))
 
     def save_record(self) -> None:
         """Write results.json only (fast; used for review progress, which does not change any output file)."""

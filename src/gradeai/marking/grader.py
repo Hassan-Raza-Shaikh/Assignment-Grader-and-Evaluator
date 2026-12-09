@@ -20,7 +20,7 @@ from typing import Callable, TypeVar
 from pydantic import BaseModel
 
 from gradeai.marking.ingest import Submission
-from gradeai.marking.llm import DEFAULT_MODEL, LLMError, ask
+from gradeai.marking.llm import CUT_NOTE, DEFAULT_MODEL, LLMError, ask
 from gradeai.utils.atomic import write_text_atomic
 from gradeai.marking.schemas import (
     Criterion,
@@ -34,7 +34,8 @@ from gradeai.marking.schemas import (
     StudentResult,
 )
 
-PROMPT_VERSION = "v4"  # v3: continuation field; v4: strict schema and loop cut-off (D12)
+PROMPT_VERSION = "v4"  # v3: continuation field; v4: strict schema and loop cut-off (D12). Prompt text
+# is part of every cache key too, so editing a prompt re-asks the model without bumping this.
 T = TypeVar("T", bound=BaseModel)
 CACHE_STATS = {"hit": 0, "miss": 0}  # read by run.py so timings from cached re-runs are not mistaken for speed
 
@@ -52,11 +53,15 @@ Transcribe ALL writing on this page; do not skip anything.
   the previous page's answer (the previous page ended in question {prev_qid}). Leave empty if the page starts
   with a question label.
 - answers: one entry per labelled answer. question_id: the label the student wrote (match it to the list
-  above); "unknown" if you cannot tell.
+  above); "unknown" if you cannot tell. Part labels such as a), b), (c) are often in the left margin:
+  start a new answer at each one and copy the label at the start of its text.
 - text: exactly what the student wrote, including mistakes and crossed-out-but-readable working only if
   it is clearly part of the answer. Write maths in plain text (x^2, sqrt(x), a/b, integral(...)).
   Describe any diagram, graph or table as [Diagram: ...] with its labels and values.
 - legible: false if any part is unreadable; write [illegible] where words cannot be read.
+- Use the question's notation to read an unclear symbol (a letter that could be z or 2 in z_p, a partial
+  derivative sign), but copy the student's own steps and numbers even when they are wrong. Never add
+  comments, checks or judgements of the work: only what is written on the page.
 Put the student's name in student_name and the roll/registration number in roll_number exactly as
 written (leave them empty if not on this page). Do not put them in notes."""
 
@@ -73,9 +78,16 @@ Expected answer / key points:
 
 Rubric criteria (award between 0 and the criterion's marks, in steps of 0.5):
 {criteria}
-{notes}
+{notes}{examples}
 Student's answer (transcribed from handwriting; [illegible] marks unreadable words):
 \"\"\"{answer}\"\"\"
+
+The answer was read from handwriting by a machine, so single symbols can be misread: z as 2, a partial
+derivative sign as 2 or d, a lost subscript or superscript. Where a symbol looks wrong but the working
+around it is consistent with the right symbol, treat it as a reading slip: judge the working by its
+meaning and do not deduct for the symbol. Deduct only for mistakes the student made (wrong step, wrong
+value, missing part). The expected answer above is correct; never mark the student down for agreeing
+with it.
 
 For every criterion give: criterion_id, awarded, reason (what is right, what is missing or wrong, and why
 marks were deducted), evidence (a short exact quote from the student's answer, or "" if nothing relevant).
@@ -210,6 +222,19 @@ def assign_answer(label: str, text: str, rubric: Rubric, context: str) -> tuple[
     return [], context
 
 
+def mark_flags(student_id: str, gq: GradedQuestion, q: Question) -> list[Flag]:
+    """Flags that depend on the mark itself (recomputed when a part is marked again)."""
+    out = []
+    if gq.confidence == "low" and gq.answer_text:
+        out.append(Flag(student_id=student_id, question_id=q.id, kind="low_confidence",
+                        detail="The model was unsure about this mark."))
+    if gq.second_opinion is not None and abs(gq.second_opinion - gq.awarded) > max(1.0, 0.3 * q.max_marks):
+        out.append(Flag(student_id=student_id, question_id=q.id, kind="model_disagreement",
+                        detail=f"Marking model gave {gq.awarded:g}, our trained scorer gave "
+                               f"{gq.second_opinion:g} (out of {q.max_marks:g}). Check the answer."))
+    return out
+
+
 WHOLE_PROBLEM_NOTE = ("[No answer was labelled {qid}. Below is all of the student's Problem {number} working, "
                       "which may include {qid} under another label. Mark only working that answers {qid}; "
                       "if none does, award 0.]\n")
@@ -270,7 +295,7 @@ def _cached(cache_dir: Path | None, model: str, kind: str, key: str, schema: typ
     return result
 
 
-def transcribe_page(page: Path, rubric: Rubric, page_no: int, prev_qid: str,
+def transcribe_page(page: Path, rubric: Rubric, page_no: int | str, prev_qid: str,
                     model: str = DEFAULT_MODEL, cache_dir: Path | None = None) -> PageTranscription:
     questions = "\n".join(f"{q.id}: {q.text[:200]}" for q in rubric.questions)
     prompt = TRANSCRIBE_PROMPT.format(page_no=page_no, questions=questions, prev_qid=prev_qid or "unknown")
@@ -278,6 +303,97 @@ def transcribe_page(page: Path, rubric: Rubric, page_no: int, prev_qid: str,
     return _cached(cache_dir, model, "transcribe", key, PageTranscription,
                    lambda: ask(prompt, PageTranscription, model=model, images=[page], system=TRANSCRIBE_SYSTEM,
                                max_tokens=3000))
+
+
+def split_page(page: Path) -> tuple[Path, Path]:
+    """Cut a page image in two at the emptiest row band between 35% and 65% of its height, so the cut
+    falls between lines of writing rather than through one. The halves go in a `halves/` folder beside
+    the page: the renderer finds a script's pages by globbing its folder, so they must not sit next to it."""
+    from PIL import Image  # local: only needed for pages that come back cut short
+
+    folder = page.parent / "halves"
+    folder.mkdir(exist_ok=True)
+    top_path, bottom_path = folder / f"{page.stem}_top.png", folder / f"{page.stem}_bottom.png"
+    if top_path.exists() and bottom_path.exists():
+        return top_path, bottom_path
+    with Image.open(page) as im:
+        gray = im.convert("L")
+        w, h = gray.size
+        px = gray.load()
+        band = max(4, h // 40)  # about one line of writing: prefers a real gap, so a fraction is not split
+
+        def ink(y0: int) -> int:  # dark pixels in the band and one band either side (ruled lines are light)
+            return sum(1 for y in range(max(0, y0 - band), min(h, y0 + 2 * band)) for x in range(0, w, 2)
+                       if px[x, y] < 110)
+
+        cut = min(range(int(h * 0.35), int(h * 0.65), max(1, band // 4)), key=ink) + band // 2
+        im.crop((0, 0, w, cut)).save(top_path)
+        im.crop((0, cut, w, h)).save(bottom_path)
+    return top_path, bottom_path
+
+
+def drop_repeated_lines(tr: PageTranscription, min_len: int = 25, keep: int = 2) -> PageTranscription:
+    """Remove a long line the model wrote more than `keep` times in one answer, and mark that answer not
+    fully legible so it is flagged. Catches loops that vary slightly and so escape the exact-repeat cut
+    (one real half page came back as 5,000 characters of the same few lines, D12). A student rarely
+    writes the same 25+ character line three times."""
+    for ans in tr.answers:
+        seen: dict[str, int] = {}
+        kept, dropped = [], 0
+        for line in ans.text.split("\n"):
+            key = " ".join(line.lower().split())
+            if len(key) >= min_len:
+                seen[key] = seen.get(key, 0) + 1
+                if seen[key] > keep:
+                    dropped += 1
+                    continue
+            kept.append(line)
+        if dropped:
+            ans.text = "\n".join(kept)
+            ans.legible = False
+    return tr
+
+
+def read_page(page: Path, rubric: Rubric, page_no: int, prev_qid: str,
+              model: str = DEFAULT_MODEL, cache_dir: Path | None = None) -> PageTranscription:
+    """Read one page; if the reply was cut short by a repetition loop, read it again as two halves.
+
+    On the real AI341 batch 11 of 59 pages were cut short and everything after the loop was lost (D12).
+    A half page needs a reply half as long, so the model reaches the end before it starts repeating.
+    If the halves fail, the cut full-page reading is kept (it is already flagged)."""
+    tr = drop_repeated_lines(transcribe_page(page, rubric, page_no, prev_qid, model=model, cache_dir=cache_dir))
+    if CUT_NOTE not in tr.notes:
+        return tr
+    try:
+        top_path, bottom_path = split_page(page)
+        top = transcribe_page(top_path, rubric, f"{page_no} (top half)", prev_qid, model=model, cache_dir=cache_dir)
+        prev = prev_qid
+        for ans in top.answers:
+            for label, text in split_labelled(ans.question_id, ans.text):
+                prev = assign_answer(label, text, rubric, prev)[1]
+        bottom = transcribe_page(bottom_path, rubric, f"{page_no} (bottom half)", prev, model=model,
+                                 cache_dir=cache_dir)
+    except LLMError:
+        return tr
+    return merge_halves(drop_repeated_lines(top), drop_repeated_lines(bottom))
+
+
+def merge_halves(top: PageTranscription, bottom: PageTranscription) -> PageTranscription:
+    """One page reading from two half-page readings: the bottom's continuation carries on the top's last
+    answer (or the page's own continuation if the top had no labelled answer)."""
+    answers = [a.model_copy() for a in top.answers]
+    continuation = top.continuation
+    if bottom.continuation.strip():
+        if answers:
+            answers[-1].text = answers[-1].text.rstrip() + "\n" + bottom.continuation.strip()
+        else:
+            continuation = (continuation.rstrip() + "\n" + bottom.continuation.strip()).strip()
+    answers += [a.model_copy() for a in bottom.answers]
+    notes = " ".join(n for n in ("Read as two halves because the full-page reply was cut short.",
+                                 top.notes, bottom.notes) if n)
+    return PageTranscription(student_name=top.student_name or bottom.student_name,
+                             roll_number=top.roll_number or bottom.roll_number,
+                             continuation=continuation, answers=answers, notes=notes[:300])
 
 
 def _format_criteria(criteria: list[Criterion]) -> str:
@@ -289,13 +405,38 @@ def _snap(x: float, cap: float) -> float:
     return round(min(max(float(x), 0.0), cap) * 4) / 4
 
 
+def format_corrections(corrections: list[dict], question: Question, limit: int = 4) -> str:
+    """The instructor's earlier corrections on this question (other students), as worked examples for the
+    marker. Each is {criterion_id, answer, old, new, reason}. Most recent first, at most `limit`.
+
+    Why: on the real batch the marker was stricter than the instructor on some criteria and looser on
+    others (D12). An instructor who corrects a few scripts states their standard; showing those corrections
+    lets the rest of the class be marked to it. Answers are trimmed so the prompt stays short."""
+    if not corrections:
+        return ""
+    lines = []
+    for c in list(reversed(corrections))[:limit]:
+        crit = next((x for x in question.criteria if x.id == c["criterion_id"]), None)
+        answer = " ".join(str(c.get("answer", "")).split())
+        if len(answer) > 400:
+            answer = answer[:400] + " ..."
+        lines.append(f'- {c["criterion_id"]} ({crit.description if crit else "criterion"}): another student wrote '
+                     f'"{answer}". The model gave {c["old"]:g}; the instructor gave {c["new"]:g}. '
+                     f'Instructor\'s reason: {c.get("reason") or "none given"}')
+    return ("\nThe instructor corrected these marks on this question for other students. Apply the same "
+            "standard to this answer; judge this answer on its own working, do not copy marks:\n"
+            + "\n".join(lines) + "\n")
+
+
 def grade_answer(question: Question, answer: str, rubric_notes: str = "",
-                 model: str = DEFAULT_MODEL, cache_dir: Path | None = None) -> QuestionGrade:
+                 model: str = DEFAULT_MODEL, cache_dir: Path | None = None,
+                 corrections: list[dict] | None = None) -> QuestionGrade:
     prompt = GRADE_PROMPT.format(
         qid=question.id, max_marks=question.max_marks, qtext=question.text,
         model_answer=question.model_answer or "(not given; use the criteria)",
         criteria=_format_criteria(question.criteria),
         notes=f"\nInstructor's marking notes: {rubric_notes}\n" if rubric_notes else "",
+        examples=format_corrections(corrections or [], question),
         answer=answer or "[NO ANSWER]",
     )
     key = f"{PROMPT_VERSION}|{prompt}"
@@ -332,7 +473,7 @@ def transcribe_submission(
     for i, page in enumerate(sub.pages, 1):
         note(f"{sub.student_id}: reading page {i}/{len(sub.pages)}")
         try:
-            tr = transcribe_page(page, rubric, i, prev_qid, model=model, cache_dir=cache_dir)
+            tr = read_page(page, rubric, i, prev_qid, model=model, cache_dir=cache_dir)
         except LLMError as exc:
             flags.append(Flag(student_id=sub.student_id, kind="llm_error", detail=f"Page {i}: {exc}"))
             trs.append(None)
@@ -414,13 +555,16 @@ def grade_transcribed(
     cache_dir: Path | None = None,
     scorer=None,
     on_step: Callable[[str], None] | None = None,
+    corrections: dict[str, list[dict]] | None = None,
 ) -> tuple[StudentResult, list[Flag]]:
-    """Assemble one student's answers per question from their page transcriptions, grade each, collect flags."""
+    """Assemble one student's answers per question from their page transcriptions, grade each, collect flags.
+    `corrections`: question id -> the instructor's corrections on other students (`format_corrections`)."""
     flags: list[Flag] = []
     if sub.note:
         flags.append(Flag(student_id=sub.student_id, kind="identity", detail=sub.note))
     note = on_step or (lambda _m: None)
     texts: dict[str, list[str]] = {}
+    pages_of: dict[str, list[int]] = {}  # question -> pages its text came from, so Review can show the page
     legible: dict[str, bool] = {}
     name = roll = ""
     last_qid = ""  # question the previous page ended on, for unlabeled text at the top of a page
@@ -437,6 +581,7 @@ def grade_transcribed(
         if cont and not any(cont == a.text.strip() for a in tr.answers):  # some models also repeat it in answers
             if last_qid:
                 texts.setdefault(last_qid, []).append(cont)
+                pages_of.setdefault(last_qid, []).append(i)
             else:
                 flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
                                   detail=f"Page {i}: unlabeled text at the top of the first page: {cont[:150]}"))
@@ -454,6 +599,7 @@ def grade_transcribed(
                                              f"{', '.join(targets)}; check those marks: {text[:120]}"))
                 for qid in targets:
                     texts.setdefault(qid, []).append(text.strip())
+                    pages_of.setdefault(qid, []).append(i)
                     legible[qid] = legible.get(qid, True) and ans.legible
                 last_qid = targets[-1] if len(targets) == 1 else last_qid
 
@@ -462,10 +608,12 @@ def grade_transcribed(
     for q in rubric.questions:
         answer = "\n".join(t for t in texts.get(q.id, []) if t)
         to_mark = answer
+        pages = sorted(set(pages_of.get(q.id, [])))
         if not answer:
             number = _problem_and_part(q.id)[0]
             if problem_texts.get(number):
                 answer = problem_texts[number]
+                pages = sorted({pg for qid, ps in pages_of.items() if _problem_and_part(qid)[0] == number for pg in ps})
                 to_mark = WHOLE_PROBLEM_NOTE.format(number=number, qid=q.id) + answer
                 flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="missing_answer",
                                   detail=f"No answer was labelled {q.id}, so it was marked against all of the "
@@ -475,7 +623,8 @@ def grade_transcribed(
                                   detail="No answer found for this part (blank, or written under another label)."))
         note(f"{name or sub.student_id}: marking Q{q.id}")
         try:
-            g = grade_answer(q, to_mark, rubric.notes, model=model, cache_dir=cache_dir)
+            g = grade_answer(q, to_mark, rubric.notes, model=model, cache_dir=cache_dir,
+                             corrections=(corrections or {}).get(q.id))
         except LLMError as exc:
             flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="llm_error", detail=str(exc)))
             g = QuestionGrade(question_id=q.id, confidence="low", criteria=[
@@ -483,21 +632,14 @@ def grade_transcribed(
         gq = GradedQuestion(
             question_id=q.id, max_marks=q.max_marks, awarded=round(sum(c.awarded for c in g.criteria), 2),
             answer_text=answer, criteria=g.criteria, comment=g.comment, confidence=g.confidence,
-            legible=legible.get(q.id, True),
+            legible=legible.get(q.id, True), pages=pages,
         )
         if not gq.legible:
             flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="illegible",
                               detail="Parts of this answer could not be read; check the page."))
-        if gq.confidence == "low" and answer:
-            flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="low_confidence",
-                              detail="The model was unsure about this mark."))
         if scorer is not None and answer:
             gq.second_opinion = scorer.score_question(q, answer)
-            gap = abs(gq.second_opinion - gq.awarded)
-            if gap > max(1.0, 0.3 * q.max_marks):
-                flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="model_disagreement",
-                                  detail=f"Marking model gave {gq.awarded:g}, our trained scorer gave "
-                                         f"{gq.second_opinion:g} (out of {q.max_marks:g}). Check the answer."))
+        flags.extend(mark_flags(sub.student_id, gq, q))
         graded.append(gq)
 
     if not name and not roll:

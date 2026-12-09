@@ -102,6 +102,7 @@ export const api = {
   setReviewed: (id: string, sid: string, done: boolean) =>
     post<{ reviewed: string[] }>(`/runs/${id}/students/${encodeURIComponent(sid)}/reviewed`, { done }),
   retry: (id: string, model?: string) => post<Job>(`/runs/${id}/retry`, { model }),
+  remark: (id: string, model?: string) => post<Job>(`/runs/${id}/remark`, { model }),
 
   downloads: (id: string) => ({
     xlsx: `/api/runs/${id}/download/marks.xlsx`,

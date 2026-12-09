@@ -30,7 +30,7 @@ export interface ModelInfo {
 
 export interface Job {
   id: string
-  kind: 'grade' | 'retry'
+  kind: 'grade' | 'retry' | 'remark'
   title: string
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
   progress: number
@@ -112,6 +112,8 @@ export interface GradedQuestion {
   confidence: string
   legible: boolean
   second_opinion: number | null
+  pages: number[]
+  risk: 'high' | 'medium' | 'low' | 'none'
 }
 
 export interface Student {
@@ -126,6 +128,7 @@ export interface Student {
   model: string
   total: number
   complete: boolean
+  risk_score: number
 }
 
 export interface Flag {
@@ -155,4 +158,5 @@ export interface RunDetail extends RunSummary {
   flags: Flag[]
   overrides: Override[]
   reviewed: string[]
+  remark_candidates: number
 }

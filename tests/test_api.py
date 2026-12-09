@@ -269,3 +269,54 @@ def test_spa_routes_fall_back_to_index(client):
     r = client.get("/review/anything")
     assert r.status_code in (200, 503)  # 503 only if the front end has not been built
     assert client.get("/api/does-not-exist").status_code == 404
+
+
+def test_detail_carries_risk_and_pages(client):
+    detail = client.get(f"/api/runs/{RUN}").json()
+    ali = next(s for s in detail["students"] if s["student_id"] == "ali")
+    assert [q["risk"] for q in ali["questions"]] == ["none", "high"]  # Q2 has a 'model unsure' flag; Q1 full marks
+    assert ali["risk_score"] == 10 and ali["questions"][0]["pages"] == []  # old batches have no page lists
+    assert detail["remark_candidates"] == 0
+
+
+def test_remark_uses_corrections_and_keeps_instructor_marks(tmp_path, monkeypatch):
+    """The instructor corrects one student; the rest are marked again with that as an example (D12)."""
+    from gradeai.marking import review
+    from gradeai.marking.review import Run
+    from gradeai.marking.schemas import QuestionGrade
+    page = tmp_path / "p1.png"
+    Image.new("RGB", (40, 60), "white").save(page)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    students = [_student(s, s.title(), page) for s in ("ali", "sara", "omar")]
+    (run_dir / "results.json").write_text(json.dumps({
+        "meta": {"model": "m"}, "rubric": _rubric().model_dump(), "results": [r.model_dump() for r in students],
+        "flags": [], "reviewed": ["omar"]}), encoding="utf-8")
+    run = Run(run_dir)
+    run.override("ali", "2", "C1", 1, "Working 2x = 4 -> x = 2 is enough", "Dr A")
+    assert run.remark_candidates() == 1  # sara's Q2 only: ali was corrected, omar is reviewed
+    seen = []
+
+    def fake_grade(q, text, notes, model=None, cache_dir=None, corrections=None):
+        seen.append((q.id, text, corrections))
+        return QuestionGrade(question_id=q.id, confidence="high", criteria=[
+            CriterionMark(criterion_id="C1", awarded=1, reason="Working shown, as the instructor allows."),
+            CriterionMark(criterion_id="C2", awarded=1, reason="Right answer.")])
+
+    monkeypatch.setattr(review, "grade_answer", fake_grade)
+    monkeypatch.setattr(review, "check_model", lambda m: None)
+    assert run.remark_with_corrections() == 1
+    assert len(seen) == 1 and seen[0][2][0]["reason"].startswith("Working 2x")
+    assert seen[0][2][0]["answer"] == "x = 2"  # the corrected student's answer goes along as the example
+    sara = run.student("sara")
+    assert sara.total == 4 and run.student("omar").total == 3  # reviewed student untouched
+    assert run.student("ali").questions[1].criteria[0].reason.endswith("is enough]")  # instructor mark kept
+    assert run.meta["remarks"][0]["parts_changed"] == 1
+
+
+def test_correction_examples_in_the_prompt():
+    from gradeai.marking.grader import format_corrections
+    q = _rubric().questions[1]
+    text = format_corrections([{"criterion_id": "C1", "answer": "x = 2", "old": 0, "new": 1, "reason": "enough"}], q)
+    assert "C1 (Working)" in text and "The model gave 0; the instructor gave 1" in text and "do not copy marks" in text
+    assert format_corrections([], q) == ""

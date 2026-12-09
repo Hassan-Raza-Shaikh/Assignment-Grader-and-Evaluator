@@ -41,7 +41,7 @@ export default function Layout() {
         {job && !fullBleed && (
           <Link to={`/jobs/${job.id}`} className="mx-3 mt-5 rounded-xl bg-brand-50 p-3 ring-1 ring-brand-100 hover:ring-brand-200">
             <div className="flex items-center justify-between text-xs font-semibold text-brand-700">
-              <span>{job.kind === 'grade' ? 'Grading…' : 'Retrying…'}</span>
+              <span>{job.kind === 'grade' ? 'Grading…' : job.kind === 'remark' ? 'Re-marking…' : 'Retrying…'}</span>
               <span className="tabular-nums">{Math.round(job.progress * 100)}%</span>
             </div>
             <div className="mt-2"><ProgressBar value={job.progress} live /></div>

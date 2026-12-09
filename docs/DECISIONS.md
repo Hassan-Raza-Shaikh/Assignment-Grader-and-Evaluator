@@ -302,12 +302,54 @@ never found: parts the model merged into one answer with no "b)" line (S1's 4b-4
 numbered "(2)", "(3)" instead of "c)", "d)", and pages cut short by a loop. The other 37 come from answers
 it found but marked lower: the 8B model misreads handwritten maths ("z_p^2" as "2p^2", "1/z_j" as "2j") and
 then marks the misread text, is stricter than the instructor on presentation criteria, and once claimed the
-rubric's formula was wrong. It over-marked 4b for the two copying-group students the instructor penalised.
+rubric's formula was wrong. In the other direction it gave full marks on 4b where students never named the
+free, summed and fixed indices; it inferred them from the working, which the instructor did not accept.
 Of the 52 parts off by 1 mark or more, 36 carried a review flag (51 of the 98 others also did).
 The whole-problem fallback (item 6) gave the 17 empty parts 29 marks where the instructor gave 35. It
-over-marked 3 of them (+3 on a copying-group 4b, +1, +0.5); where the working was really not on the page
+over-marked 3 of them (+3 on a 4b that never named the indices, +1, +0.5); where the working was really not on the page
 (a page cut short by a loop) it gave 0. After it, 45 parts are off by 1 mark or more and 29 of those are
 flagged. All three replays use the same 6 scripts the rules were developed on, so they are optimistic;
 a held-out set of real scripts is needed for a fair number. Conclusion
 for the report: on real handwriting the app proposes marks for an instructor to review; it is not an
 unattended marker.
+
+**Second half of D12 (2026-12-09), same 6 scripts:**
+
+7. A page whose reply was cut short by a loop is read again as two halves, split at the emptiest horizontal
+   band between 35% and 65% of the page height (`grader.split_page`, `grader.read_page`). Halves go to a
+   `halves/` folder so they are never picked up as extra pages. 7 of the 11 halves were cut again, so this
+   recovers part of a page, not all of it.
+8. Long lines the model repeats more than twice in one answer are dropped and the answer is flagged as not
+   fully legible (`grader.drop_repeated_lines`). This catches near-repeats that the exact-repeat cut-off misses.
+   The reading prompt now says that part labels are often in the margin, that the question's notation can be used
+   to read an unclear symbol (while the student's own mistakes are copied as written), and that the model must
+   never comment on the work. This was added after the replays below and is not measured yet.
+9. The marking prompt says the answer was machine-read, so a single symbol can be misread (z as 2, ∂ as d), and
+   that the expected answer is correct. The marker deducts only for mistakes the student made.
+10. Each part gets a risk level from what predicted a wrong mark here (`marking/risk.py`). *High* covers no answer
+    of its own, the model unsure, or zero for a written answer: wrong about half the time. *Medium* covers any
+    deduction, or hard to read. *Low* is a trained-scorer disagreement or inconsistency flag only: these flags were
+    no better than chance on real handwriting, so they no longer raise the level. On the halves replay, parts
+    rated high or medium were wrong 34 times in 74, and parts rated low or none were wrong 7 times in 76. The review
+    screen lists high-risk parts first, then medium, and each part links to the pages it was read from.
+11. Re-marking unreviewed students with the instructor's corrections as examples
+    (`review.remark_with_corrections`) was built and tested held out by student (corrections simulated from
+    the gradebook). It made marks worse: of the parts it changed, 16 moved away from the instructor's mark and
+    7 moved closer; mean part error went from 0.495 to 0.545 (fold 1) and 0.270 to 0.310 (fold 2)
+    (`real_a1/corrections_eval.json`). The button is hidden; the endpoint and tests stay so the feature can be
+    tried again on new scripts.
+
+| Marker (same page readings unless noted) | Part MAE | Exact | Within 0.5 | Mean total error | Mean abs. total error |
+|---|---|---|---|---|---|
+| plus halves (item 7) | 0.533 | 58.0% | 72.7% | -6.67 | 6.67 |
+| plus tolerant marking prompt (item 9) | 0.420 | 61.3% | 76.0% | -2.17 | 2.50 |
+
+**OCR models compared** (`experiments/results/summary/ocr_compare/`). Seven local readers were run on 7 crops
+from 3 scripts. None reliably reads symbols that look like another symbol in that student's hand: the best,
+deepseek-ocr, got 8 of 18, against 5 for the current reader. glm-ocr was the fastest and the most complete on
+ordinary content, but it returns plain text, not answers by question part. baidu/Unlimited-OCR, built for long
+printed documents, invented tables on lined paper. Telling the reader the assignment's notation did not help.
+The reader is kept; the misreads are absorbed on the marking side (item 9).
+
+**Still optimistic:** every rule and prompt above was developed on these same 6 scripts. The next batch of real
+scripts is the held-out test.

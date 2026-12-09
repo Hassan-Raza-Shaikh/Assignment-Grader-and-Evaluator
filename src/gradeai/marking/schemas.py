@@ -109,6 +109,7 @@ class GradedQuestion(BaseModel):
     confidence: str = "medium"
     legible: bool = True
     second_opinion: float | None = None  # trained scorer's marks for the same answer (D9)
+    pages: list[int] = Field(default_factory=list)  # 1-based pages of THIS student the answer was read from
 
 
 class StudentResult(BaseModel):

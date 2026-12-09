@@ -268,6 +268,7 @@ def test_continuation_joins_previous_question(monkeypatch, tmp_path):
     assert res.questions[0].answer_text == "LIFO\npush and pop"     # page-2 top text joins Q1
     assert any(f.kind == "unmapped_text" and "orphan" in f.detail for f in flags)  # nothing before page 1 to join
     assert res.page_images == ["a.png", "b.png"]
+    assert res.questions[0].pages == [1, 2] and res.questions[1].pages == [2]  # Review jumps to these pages
 
 
 def test_identity_from_notes_ignores_negative_phrasing():
@@ -315,3 +316,56 @@ def test_empty_part_is_marked_against_its_whole_problem():
     texts = {"5a": ["heading text", "a) depends"], "5b": ["heading text", "b) chain (2) stacked"], "4a": ["x"]}
     assert whole_problem_texts(texts, r) == {"4": "x", "5": "heading text\na) depends\nb) chain (2) stacked"}
     assert "6" not in whole_problem_texts(texts, r)  # a problem with no text stays a plain missing answer
+
+
+def test_cut_page_is_read_again_in_halves(tmp_path, monkeypatch):
+    """Real batch: 11 of 59 pages were cut short by a repetition loop (D12)."""
+    from PIL import Image, ImageDraw
+    from gradeai.marking import grader
+    from gradeai.marking.llm import CUT_NOTE
+    from gradeai.marking.schemas import PageAnswer, PageTranscription
+    page = tmp_path / "abc_p001.png"
+    im = Image.new("RGB", (200, 400), "white")
+    d = ImageDraw.Draw(im)
+    for y in list(range(20, 170, 10)) + list(range(240, 390, 10)):  # writing, with a gap around 170-240
+        d.line((10, y, 190, y), fill="black", width=3)
+    im.save(page)
+    calls = []
+
+    def fake(path, rubric, page_no, prev_qid, model=None, cache_dir=None):
+        calls.append((path.name, str(page_no), prev_qid))
+        if "half" not in str(page_no):
+            return PageTranscription(answers=[PageAnswer(question_id="1a", text="a) x = 1 x = 1")], notes=CUT_NOTE)
+        if "top" in str(page_no):
+            return PageTranscription(answers=[PageAnswer(question_id="1a", text="a) x = 1")])
+        return PageTranscription(continuation="so x = 1", answers=[PageAnswer(question_id="1b", text="b) y = 2")])
+
+    monkeypatch.setattr(grader, "transcribe_page", fake)
+    r = Rubric(questions=[Question(id=i, text="t", max_marks=1, criteria=[Criterion(id="C1", description="d", marks=1)])
+                          for i in ["1a", "1b"]])
+    tr = grader.read_page(page, r, 1, "")
+    assert [c[1] for c in calls] == ["1", "1 (top half)", "1 (bottom half)"]
+    assert calls[2][2] == "1a"  # the bottom half knows the question the top half ended on
+    assert [(a.question_id, a.text) for a in tr.answers] == [("1a", "a) x = 1\nso x = 1"), ("1b", "b) y = 2")]
+    top, bottom = grader.split_page(page)
+    assert top.parent.name == "halves" and not list(tmp_path.glob("abc_p*_top.png"))
+    assert 170 <= Image.open(top).height <= 240  # cut in the gap, not through the writing
+
+
+def test_risk_levels_follow_what_predicted_wrong_marks():
+    """Real batch (D12): missing/low-confidence parts were often wrong; trained-scorer disagreement alone was not."""
+    from gradeai.marking.risk import part_risk
+    assert part_risk({"missing_answer"}) == part_risk({"low_confidence", "illegible"}) == "high"
+    assert part_risk({"illegible"}) == "medium"
+    assert part_risk({"model_disagreement"}) == "low" and part_risk(set()) == "none"
+    assert part_risk(set(), 2, 4) == "medium" and part_risk(set(), 4, 4) == "none"  # deductions get checked
+    assert part_risk(set(), 0, 4) == "high" and part_risk(set(), 0, 4, answered=False) == "medium"
+
+
+def test_lines_repeated_by_a_loop_are_dropped_and_flagged():
+    from gradeai.marking.grader import drop_repeated_lines
+    loop = "partial w / partial x_2 = 4*u_1 + 3"
+    tr = PageTranscription(answers=[PageAnswer(question_id="3d", text="\n".join(["u_1 = 1", loop, loop, loop, loop, "= 7", "= 7", "= 7"]))])
+    out = drop_repeated_lines(tr).answers[0]
+    assert out.text.split("\n") == ["u_1 = 1", loop, loop, "= 7", "= 7", "= 7"]  # short lines may repeat
+    assert out.legible is False

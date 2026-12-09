@@ -38,7 +38,7 @@ export default function StudentList({ run, students, current, onPick, filter, se
         </div>
         <div className="grid grid-cols-4 gap-0.5 rounded-lg bg-slate-100 p-0.5">
           {tabs.map(([key, label]) => (
-            <button key={key} onClick={() => setFilter(key)} title={key === 'attention' ? 'Has flags or unread pages' : undefined}
+            <button key={key} onClick={() => setFilter(key)} title={key === 'attention' ? 'Has parts to check (marks deducted, flagged) or unread pages' : undefined}
               className={cx('whitespace-nowrap rounded-md px-0.5 py-1 text-[11.5px] font-medium', filter === key ? 'bg-white shadow-sm text-ink' : 'text-slate-500 hover:text-slate-800')}>
               {label} <span className="tabular-nums text-slate-400">{counts[key]}</span>
             </button>
@@ -49,6 +49,8 @@ export default function StudentList({ run, students, current, onPick, filter, se
         {students.length === 0 && <div className="p-4 text-center text-sm text-slate-400">No students match.</div>}
         {students.map((s) => {
           const flags = flagsFor(run, s.student_id).length
+          const high = s.questions.filter((q) => q.risk === 'high').length
+          const check = s.questions.filter((q) => q.risk === 'high' || q.risk === 'medium').length
           const done = run.reviewed.includes(s.student_id)
           const active = s.student_id === current
           return (
@@ -63,7 +65,9 @@ export default function StudentList({ run, students, current, onPick, filter, se
               <span className="flex shrink-0 flex-col items-end gap-0.5">
                 <span className="text-[13px] font-semibold tabular-nums">{fmt(s.total)}<span className="font-normal text-slate-400">/{fmt(run.total_marks)}</span></span>
                 {!s.complete ? <span className="text-[10px] font-semibold uppercase text-red-600">incomplete</span>
-                  : flags > 0 ? <span className="text-[10px] font-semibold text-amber-600">{flags} flag{flags > 1 ? 's' : ''}</span> : null}
+                  : high > 0 ? <span className="text-[10px] font-semibold text-red-600" title={`${check} part(s) to check, ${high} first`}>{high} to check first</span>
+                  : check > 0 ? <span className="text-[10px] font-semibold text-amber-600">{check} to check</span>
+                  : flags > 0 ? <span className="text-[10px] font-semibold text-slate-400">{flags} note{flags > 1 ? 's' : ''}</span> : null}
               </span>
             </button>
           )

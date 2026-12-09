@@ -34,6 +34,7 @@ from gradeai.marking.ingest import (IMAGE_EXT, PDF_EXT, find_submissions, looks_
                                     render_submission, save_upload, skipped_files)
 from gradeai.marking.llm import DEFAULT_MODEL, LLMError, list_local_models, model_note, vision_models
 from gradeai.marking.review import Run, list_runs, remove_run
+from gradeai.marking.risk import student_risk
 from gradeai.marking.rubric import draft_rubric, load_rubric, rubric_from_text, rubric_problems, save_rubric
 from gradeai.marking.schemas import Rubric
 
@@ -167,12 +168,15 @@ def create_app(work_dir: Path | None = None) -> FastAPI:
             d = r.model_dump()
             d["total"], d["complete"] = r.total, r.complete
             d["page_urls"] = [rel(p) for p in r.page_images]
+            risk, d["risk_score"] = student_risk(r, run.flags)
+            for q in d["questions"]:
+                q["risk"] = risk.get(q["question_id"], "none")
             d["source_files"] = [Path(f).name for f in r.source_files]
             d.pop("page_images")
             students.append(d)
         return {**run_summary(run), "meta": run.meta, "rubric": run.rubric.model_dump(), "students": students,
                 "flags": [{**f.model_dump(), "label": FLAG_LABELS.get(f.kind, f.kind)} for f in run.flags],
-                "overrides": run.overrides, "reviewed": run.reviewed}
+                "overrides": run.overrides, "reviewed": run.reviewed, "remark_candidates": run.remark_candidates()}
 
     def rubric_entry(path: Path) -> dict | None:
         try:
@@ -361,6 +365,14 @@ def create_app(work_dir: Path | None = None) -> FastAPI:
         report(1.0, f"{fixed} student(s) now complete.")
         return run_id
 
+    def remark_task(job: Job, report) -> str:
+        run_id = job.params["run_id"]
+        with run_lock(run_id):
+            run = open_run(run_id)
+            changed = run.remark_with_corrections(model=job.params.get("model"), progress=lambda m: report(None, m))
+        report(1.0, f"{changed} part(s) changed after marking again with your corrections.")
+        return run_id
+
     @api.post("/jobs/grade")
     def grade(body: GradeIn):
         problems = rubric_problems(body.rubric)
@@ -404,7 +416,7 @@ def create_app(work_dir: Path | None = None) -> FastAPI:
             raise HTTPException(404, "Job not found.")
         if old.status not in ("interrupted", "cancelled", "failed"):
             raise HTTPException(409, "Only a stopped or failed job can be resumed.")
-        task = grade_task if old.kind == "grade" else retry_task
+        task = {"grade": grade_task, "retry": retry_task, "remark": remark_task}[old.kind]
         new = start_job(old.kind, old.title, old.params, task, run_id=old.run_id)
         jobs.mark_resumed(old, new)
         return new.public()
@@ -472,6 +484,18 @@ def create_app(work_dir: Path | None = None) -> FastAPI:
         params = {"run_id": run_id, "model": body.model or run.meta.get("model")}
         return start_job("retry", f"Retrying unread pages · {run.rubric.title or run_id}", params, retry_task,
                          run_id=run_id).public()
+
+    @api.post("/runs/{run_id}/remark")
+    def remark(run_id: str, body: RetryIn):
+        run = open_run(run_id)
+        if run.incomplete():
+            raise HTTPException(409, "Some students are not fully read yet. Retry their pages first.")
+        if not run.remark_candidates():
+            raise HTTPException(409, "Nothing to re-mark: change a mark (with a reason) on a question first, and "
+                                     "leave the students you want re-marked unreviewed.")
+        params = {"run_id": run_id, "model": body.model or run.meta.get("model")}
+        return start_job("remark", f"Re-marking with your corrections · {run.rubric.title or run_id}", params,
+                         remark_task, run_id=run_id).public()
 
     @api.get("/runs/{run_id}/download/marks.xlsx")
     def download_xlsx(run_id: str):

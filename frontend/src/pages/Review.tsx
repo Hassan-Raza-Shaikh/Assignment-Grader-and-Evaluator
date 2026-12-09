@@ -1,7 +1,7 @@
 // Review & export: the screen instructors spend most time on.
 // Mark tab = student list | scanned page | marks panel. Overview, Flags and History tabs cover the class.
 
-import { ArrowLeft, FileSpreadsheet, FolderArchive, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, FileSpreadsheet, FolderArchive, RotateCcw, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
@@ -15,6 +15,8 @@ import { Button, Callout, cx, Dialog, fmtDate, LinkButton, Spinner, useToast } f
 import { useLoad } from '../hooks'
 import { useApp } from '../state'
 import type { RunDetail } from '../types'
+
+const SHOW_REMARK = false  // see the note at the button
 
 type Tab = 'mark' | 'overview' | 'flags' | 'history'
 
@@ -39,7 +41,8 @@ export default function Review() {
   const [order, setOrder] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] })
   const idsKey = r ? r.id + '|' + r.students.map((s) => s.student_id).sort().join(',') : ''
   if (r && order.key !== idsKey) {
-    const score = (s: RunDetail['students'][number]) => (s.complete ? 0 : 1000) + flagsFor(r, s.student_id).length
+    // Risk score from the server (unread pages, then high-risk parts, then medium); flag count breaks ties.
+    const score = (s: RunDetail['students'][number]) => s.risk_score * 100 + flagsFor(r, s.student_id).length
     setOrder({ key: idsKey, ids: [...r.students].sort((a, b) => score(b) - score(a)).map((s) => s.student_id) })
   }
   const ordered = useMemo<RunDetail | null>(() => {
@@ -111,6 +114,17 @@ export default function Review() {
     }
   }
 
+  async function remark() {
+    if (!r) return
+    try {
+      const job = await api.remark(r.id)
+      await refreshStatus()
+      navigate(`/jobs/${job.id}`)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+
   async function remove() {
     if (!r) return
     try {
@@ -139,6 +153,14 @@ export default function Review() {
             <div className="text-xs text-slate-500">{fmtDate(r.created)} · {r.student_count} students · {r.model} · reviewed {r.reviewed.length}/{r.student_count}</div>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            {/* Hidden (D12): on held-out real scripts, re-marking from the instructor's corrections made 16 parts worse
+                and 7 better, so it is not offered until it is shown to help. The API endpoint and tests remain. */}
+            {SHOW_REMARK && r.remark_candidates > 0 && incomplete.length === 0 && (
+              <Button icon={<Sparkles className="size-4 text-brand-600" />} onClick={remark} disabled={!!status?.job}
+                title={`Mark ${r.remark_candidates} part(s) of students you have not reviewed again, using the marks you changed as examples of your standard. Marks you set yourself are kept.`}>
+                Re-mark the rest with my changes
+              </Button>
+            )}
             <LinkButton href={dl.xlsx} download icon={<FileSpreadsheet className="size-4 text-emerald-600" />}>Excel</LinkButton>
             <LinkButton href={dl.zip} download icon={<FolderArchive className="size-4 text-brand-600" />}>Feedback PDFs</LinkButton>
             <Button variant="ghost" icon={<Trash2 className="size-4" />} onClick={() => setConfirmDelete(true)} aria-label="Remove batch" />
@@ -175,7 +197,7 @@ export default function Review() {
           <div className="min-h-0 border-l border-slate-200">
             {student ? (
               <MarksPanel run={r} student={student} onRun={run.setData} reviewed={r.reviewed.includes(student.student_id)}
-                onReviewed={toggleReviewed} busyReviewed={busyReviewed} />
+                onReviewed={toggleReviewed} busyReviewed={busyReviewed} onShowPage={setPage} page={page} />
             ) : <div className="p-6 text-sm text-slate-400">Choose a student.</div>}
           </div>
         </div>

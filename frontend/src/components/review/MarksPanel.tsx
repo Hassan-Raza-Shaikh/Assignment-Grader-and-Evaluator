@@ -7,7 +7,7 @@ import { api } from '../../api'
 import { useApp } from '../../state'
 import type { Criterion, CriterionMark, GradedQuestion, RunDetail, Student } from '../../types'
 import { Badge, Button, cx, fmt, fieldClass, inputClass, useToast } from '../ui'
-import { displayName, FLAG_TONE, flagsFor, highlight } from './util'
+import { displayName, FLAG_TONE, flagsFor, highlight, RISK } from './util'
 
 const CHANGE = /\s*\[Changed by (.*?) to ([\d.]+): (.*?)\]/g
 
@@ -17,10 +17,13 @@ function splitReason(reason: string) {
   return { model: reason.replace(CHANGE, '').trim(), changes }
 }
 
-export default function MarksPanel({ run, student, onRun, reviewed, onReviewed, busyReviewed }: {
+export default function MarksPanel({ run, student, onRun, reviewed, onReviewed, busyReviewed, onShowPage, page }: {
   run: RunDetail; student: Student; onRun: (r: RunDetail) => void
   reviewed: boolean; onReviewed: () => void; busyReviewed: boolean
+  onShowPage: (i: number) => void; page: number
 }) {
+  const risky = student.questions.filter((q) => q.risk === 'high')
+  const medium = student.questions.filter((q) => q.risk === 'medium')
   const general = flagsFor(run, student.student_id).filter((f) => !f.question_id)
   const pct = run.total_marks ? (student.total / run.total_marks) * 100 : 0
   return (
@@ -66,7 +69,27 @@ export default function MarksPanel({ run, student, onRun, reviewed, onReviewed, 
             )}
           </div>
         ))}
-        {student.questions.map((gq) => <QuestionCard key={gq.question_id} run={run} student={student} gq={gq} onRun={onRun} />)}
+        {(risky.length > 0 || medium.length > 0) && (
+          <div className="space-y-1 rounded-lg bg-white p-3 text-[13px] text-slate-600 ring-1 ring-slate-200"
+            title="On real scripts, marks were wrong about half the time for these parts and under 1 in 10 for the rest.">
+            {[['Check first', risky, 'text-red-700'], ['Then', medium, 'text-amber-700']].map(([label, qs, tone]) =>
+              (qs as GradedQuestion[]).length > 0 && (
+                <div key={label as string}>
+                  <b className="text-slate-800">{label as string}:</b>{' '}
+                  {(qs as GradedQuestion[]).map((q, i) => (
+                    <span key={q.question_id}>
+                      {i > 0 && ', '}
+                      <a href={`#q-${q.question_id}`} className={cx('font-semibold hover:underline', tone as string)}
+                        onClick={() => q.pages[0] && onShowPage(q.pages[0] - 1)}>Q{q.question_id}</a>
+                    </span>
+                  ))}
+                  {label === 'Then' && <span className="text-slate-400"> (marks deducted or hard to read)</span>}
+                </div>
+              ))}
+          </div>
+        )}
+        {student.questions.map((gq) => <QuestionCard key={gq.question_id} run={run} student={student} gq={gq} onRun={onRun}
+          onShowPage={onShowPage} page={page} />)}
       </div>
     </div>
   )
@@ -142,20 +165,27 @@ function IdentityEditor({ run, student, onRun }: { run: RunDetail; student: Stud
   )
 }
 
-function QuestionCard({ run, student, gq, onRun }: { run: RunDetail; student: Student; gq: GradedQuestion; onRun: (r: RunDetail) => void }) {
+function QuestionCard({ run, student, gq, onRun, onShowPage, page }: {
+  run: RunDetail; student: Student; gq: GradedQuestion; onRun: (r: RunDetail) => void
+  onShowPage: (i: number) => void; page: number
+}) {
+  const risk = RISK[gq.risk]
   const q = run.rubric.questions.find((x) => x.id === gq.question_id)
   const flags = flagsFor(run, student.student_id, gq.question_id)
   const [open, setOpen] = useState(true)
   const [showAnswer, setShowAnswer] = useState(flags.length > 0 || gq.confidence === 'low')
   const full = gq.awarded >= gq.max_marks - 1e-9
   return (
-    <div className={cx('rounded-xl bg-white ring-1', flags.length ? 'ring-amber-200' : 'ring-slate-200')}>
-      <button className="flex w-full items-center gap-2 px-4 py-3 text-left" onClick={() => setOpen(!open)}>
+    <div id={`q-${gq.question_id}`} className={cx('scroll-mt-3 rounded-xl bg-white ring-1',
+      gq.risk === 'high' ? 'ring-red-200' : flags.length ? 'ring-amber-200' : 'ring-slate-200')}>
+      <button className="flex w-full items-center gap-2 px-4 py-3 text-left"
+        onClick={() => { if (!open && gq.pages[0]) onShowPage(gq.pages[0] - 1); setOpen(!open) }}>
         {open ? <ChevronDown className="size-4 text-slate-400" /> : <ChevronRight className="size-4 text-slate-400" />}
         <span className="font-semibold">Q{gq.question_id}</span>
         <span className={cx('rounded-md px-1.5 text-sm font-semibold tabular-nums', full ? 'bg-emerald-50 text-emerald-700' : gq.awarded === 0 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800')}>
           {fmt(gq.awarded)} / {fmt(gq.max_marks)}
         </span>
+        {risk && <span title={risk.tip}><Badge tone={risk.tone}>{risk.label}</Badge></span>}
         {gq.confidence === 'low' && <Badge tone="amber">model unsure</Badge>}
         {!gq.legible && <Badge tone="amber">hard to read</Badge>}
         {gq.second_opinion != null && (
@@ -168,6 +198,18 @@ function QuestionCard({ run, student, gq, onRun }: { run: RunDetail; student: St
       {open && (
         <div className="space-y-3 border-t border-slate-100 px-4 pb-4 pt-3">
           {q && <p className="line-clamp-3 text-[13px] text-slate-500" title={q.text}>{q.text}</p>}
+          {gq.pages.length > 0 && (
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              Read from
+              {gq.pages.map((p) => (
+                <button key={p} onClick={() => onShowPage(p - 1)} title="Show this page"
+                  className={cx('h-6 min-w-8 rounded-md px-1.5 font-semibold tabular-nums ring-1',
+                    page === p - 1 ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50')}>
+                  p{p}
+                </button>
+              ))}
+            </div>
+          )}
           {flags.map((f, i) => (
             <div key={i} className="flex items-start gap-2 text-[13px]">
               <Badge tone={FLAG_TONE[f.kind] ?? 'slate'}>{f.label}</Badge><span className="text-slate-600">{f.detail}</span>

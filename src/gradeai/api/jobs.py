@@ -38,7 +38,7 @@ class JobBusy(RuntimeError):
 @dataclass
 class Job:
     id: str
-    kind: str  # "grade" | "retry"
+    kind: str  # "grade" | "retry" | "remark"
     title: str
     params: dict
     status: str = "queued"  # queued, running, done, failed, cancelled, interrupted

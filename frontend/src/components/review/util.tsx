@@ -3,9 +3,15 @@ import type { Flag, RunDetail, Student } from '../../types'
 
 export const displayName = (s: Student) => s.student_name || s.student_id
 
-/** Students that need a look: unread pages or any flag. */
-export function needsAttention(run: RunDetail, s: Student) {
-  return !s.complete || run.flags.some((f) => f.student_id === s.student_id)
+/** Students that need a look: unread pages, or a part whose flags often meant a wrong mark (risk high/medium). */
+export function needsAttention(_run: RunDetail, s: Student) {
+  return !s.complete || s.risk_score > 0
+}
+
+/** How to show a part's risk level (see src/gradeai/marking/risk.py for what each level is built from). */
+export const RISK: Record<string, { label: string; tone: 'red' | 'amber' | 'slate'; tip: string } | undefined> = {
+  high: { label: 'Check first', tone: 'red', tip: 'No answer of its own, or the model was unsure: on real scripts these marks were wrong more than half the time.' },
+  medium: { label: 'Check', tone: 'amber', tip: 'Marks were deducted, or the answer is hard to read: on real scripts about 4 in 10 of these marks were wrong. Full marks with no flag were right over 9 times in 10.' },
 }
 
 export function flagsFor(run: RunDetail, sid: string, qid?: string): Flag[] {
