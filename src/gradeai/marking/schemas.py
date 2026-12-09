@@ -57,7 +57,8 @@ class PageTranscription(BaseModel):
     continuation: str = Field(default="", description="Writing at the top of the page BEFORE the first question "
                                                       "label (continues the previous page's answer); empty if none")
     answers: list[PageAnswer] = Field(default_factory=list)
-    notes: str = Field(default="", description="Anything unreadable or unusual about the page")
+    notes: str = Field(default="", description="Anything unreadable or unusual about the page (one short sentence)",
+                       json_schema_extra={"maxLength": 300})  # bounds a repetition loop (llm.strict_schema)
 
 
 class CriterionMark(BaseModel):
@@ -70,7 +71,8 @@ class CriterionMark(BaseModel):
 class QuestionGrade(BaseModel):
     question_id: str
     criteria: list[CriterionMark]
-    comment: str = Field(default="", description="One-sentence overall feedback for the student")
+    comment: str = Field(default="", description="One-sentence overall feedback for the student",
+                         json_schema_extra={"maxLength": 400})
     confidence: Literal["high", "medium", "low"] = "medium"
 
 

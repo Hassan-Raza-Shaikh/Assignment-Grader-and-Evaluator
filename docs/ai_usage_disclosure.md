@@ -22,3 +22,4 @@ changes code or documents.
 | 2026-12-08 | Claude Code | Messy-folder batch and handling (split by identity, continuation text, incomplete students and retry, model unloading), feedback PDFs (`marking/feedback.py`), app polish (`webapp/app.py`, `.streamlit/config.toml`), D9 second addendum | _fill in_ |
 | 2026-12-08 | Claude Code | Local web app (D10): `src/gradeai/api/{app,jobs}.py`, `scripts/serve.py`, `src/gradeai/utils/atomic.py`, `frontend/` (React + TypeScript), review/run/ingest/rubric/llm changes in `src/gradeai/marking/`, `tests/test_api.py` | _fill in_ |
 | 2026-12-08 | Claude Code | Rename GradeAI → Classify across visible names (D11) | _fill in_ |
+| 2026-12-09 | Claude Code | Real-script robustness (D12): streamed loop cut and salvage, strict schema (`marking/llm.py`, `marking/schemas.py`), label and roll-number rules (`marking/grader.py`), tests; Claude also marked the 6 real scripts by hand to compare with the instructor | _fill in_ |

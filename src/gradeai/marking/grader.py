@@ -34,7 +34,7 @@ from gradeai.marking.schemas import (
     StudentResult,
 )
 
-PROMPT_VERSION = "v3"  # v3: continuation field
+PROMPT_VERSION = "v4"  # v3: continuation field; v4: strict schema and loop cut-off (D12)
 T = TypeVar("T", bound=BaseModel)
 CACHE_STATS = {"hit": 0, "miss": 0}  # read by run.py so timings from cached re-runs are not mistaken for speed
 
@@ -86,19 +86,128 @@ confidence: "low" if the transcription looks garbled or you are unsure how to ap
 def norm_label(label: str) -> str:
     """'Q2(a).' / 'Question 2 a)' / '2a' -> '2a'. Students and models write labels many ways."""
     s = label.strip().lower()
-    s = re.sub(r"^(question|ques|qn|q)\s*\.?\s*", "", s)
+    s = re.sub(r"^(question|ques|qn|problem|prob|q)\s*\.?\s*", "", s)
     return re.sub(r"[\s().\[\]:\-_]", "", s)
 
 
-def match_question(label: str, rubric: Rubric) -> str | None:
-    """Map a written label to a rubric question id, or None if it matches nothing."""
+def match_question(label: str, rubric: Rubric, context: str = "") -> str | None:
+    """Map a written label to a rubric question id, or None if it matches nothing.
+
+    `context` is the question matched just before (on this or an earlier page). Students write a heading
+    "Problem 2" and then bare parts "a)", "b)", and the model sometimes copies the bare part; on the real
+    AI341 batch whole answers were dropped this way (D12). A bare part ("b", "ii") is therefore read as a
+    part of the context's problem number. A wrong guess still shows up: the answer lands under a visible
+    question in Review, where the instructor sees the page next to it."""
     target = norm_label(label)
     if not target:
         return None
-    for q in rubric.questions:
-        if norm_label(q.id) == target:
-            return q.id
+    ids = {norm_label(q.id): q.id for q in rubric.questions}
+    if target in ids:
+        return ids[target]
+    problem = re.match(r"\d+", norm_label(context or ""))
+    if problem and re.fullmatch(r"[a-z]{1,4}", target):
+        return ids.get(problem.group(0) + target)
     return None
+
+
+def problem_heading(label: str, rubric: Rubric) -> str:
+    """'Problem 2:-' / 'Q2' -> '2' when the rubric has parts 2a, 2b... but no plain '2'; else ''."""
+    target = norm_label(label)
+    ids = [norm_label(q.id) for q in rubric.questions]
+    if target.isdigit() and target not in ids and any(i.startswith(target) for i in ids):
+        return target
+    return ""
+
+
+_HEADING_LINE = re.compile(r"^\s*(?:problem|prob|question|q)\s*\.?\s*\d+\b.*$", re.I | re.M)
+_PART_LINE = re.compile(r"^\s*\(?([a-h]|iv|v|i{1,3})\s*\)", re.I | re.M)
+
+
+CONTINUED = "(continued)"  # label for text that carries on the question before it
+
+
+def _problem_and_part(qid: str) -> tuple[str, str]:
+    m = re.fullmatch(r"(\d+)([a-z]*)", norm_label(qid))
+    return (m.group(1), m.group(2)) if m else ("", "")
+
+
+def split_labelled(label: str, text: str) -> list[tuple[str, str]]:
+    """Split one transcribed answer where the text itself starts a new labelled part.
+
+    The model often puts a whole page under one label: the end of 1e, then 'Problem 2:-', 'a) ...',
+    'b) ...' all in one text (real AI341 batch, D12). Lines that start with a problem heading or a part
+    label ('b)', '(ii)') begin a new piece. A bare part takes its problem number from the nearest heading
+    above it in this text, else from the model's own label: label '4a' on 'a) ... b) ...' gives 4a, 4b.
+    (Taking it from the previous page instead filed a whole Problem 4 page under 3a, 3b on the real batch.)
+
+    The text before the label's own part line is the start of the page:
+    - if a heading for the label's problem comes later (label '3a' on text that ends 2e, then
+      'Problem 3: a) ...'), it carries on the previous question: CONTINUED;
+    - if only the part line comes later (label '4a' on '<problem 4 setup> a) ...'), it may be a
+      continuation or the new problem's setup, which `assign_answer` decides from the context:
+      CONTINUED + ' ' + label."""
+    number, part = _problem_and_part(label)
+    lead = _PART_LINE.match(text)
+    if part and lead and re.fullmatch(r"[a-h]", lead.group(1).lower()) and lead.group(1).lower() != part:
+        # The student's own label wins: '3d' on 'c) ... d) ...' is 3c then 3d (real batch, D12).
+        label, part = number + lead.group(1).lower(), lead.group(1).lower()
+    cuts = sorted({m.start() for m in _HEADING_LINE.finditer(text)} | {m.start() for m in _PART_LINE.finditer(text)})
+    cuts = [c for c in cuts if text[:c].strip()]  # a label at the very start belongs to the given label
+    if not cuts:
+        return [(label, text)]
+    current = number  # problem number for bare parts
+    pieces = [(label, text[:cuts[0]])]
+    for a, b in zip(cuts, cuts[1:] + [len(text)]):
+        chunk = text[a:b]
+        head = _HEADING_LINE.match(chunk)
+        if head:
+            pieces.append((head.group(0).strip(), chunk[len(head.group(0)):]))
+            current = re.search(r"\d+", head.group(0)).group(0)
+        else:
+            bare = _PART_LINE.match(chunk).group(1).lower()
+            pieces.append((current + bare if current else bare + ")", chunk))
+    later = [_problem_and_part(lab) for lab, _ in pieces[1:]]
+    if part and (number, "") in later:
+        pieces[0] = (CONTINUED, pieces[0][1])
+    elif part and (number, part) in later:
+        pieces[0] = (f"{CONTINUED} {label}", pieces[0][1])
+    return [(lab, t.strip("\n")) for lab, t in pieces if t.strip() or lab != label]
+
+
+def assign_answer(label: str, text: str, rubric: Rubric, context: str) -> tuple[list[str], str]:
+    """(question ids this text belongs to, new context) for one piece of transcribed answer.
+
+    - CONTINUED text goes to the question before it. 'CONTINUED 4a' (text before the '4a' part line) goes
+      to the question before it only if that is in problem 4; after 3e, or at the start of a script, it
+      is problem 4's setup and goes to 4a.
+    - A label that points back to an earlier problem while we are in a later one ('1e' after 2d) is read
+      as that part of the current problem: the model added the wrong number to the student's 'e)'.
+    - A 'Problem 2' heading takes its first part from the text ('a) ...'). If the text has no part labels
+      at all, it goes to every part of that problem (each part's marker finds its own working) and the
+      caller flags it. An empty list means the text matched nothing."""
+    ids = {q.id for q in rubric.questions}
+    if label.startswith(CONTINUED):
+        own = label[len(CONTINUED):].strip()
+        if context in ids and (not own or _problem_and_part(own)[0] == _problem_and_part(context)[0]):
+            return [context], context
+        if not own:
+            return [], context
+        label = own
+    qid = match_question(label, rubric, context)
+    if qid:
+        (q_num, q_part), (c_num, _) = _problem_and_part(qid), _problem_and_part(context)
+        if q_num and c_num and int(q_num) < int(c_num):
+            qid = match_question(q_part, rubric, c_num) or qid
+        return [qid], qid
+    heading = problem_heading(label, rubric)
+    if heading:
+        first = re.match(r"\s*\(?([a-z]{1,4})\s*[).:]", text, re.I)
+        qid = match_question(first.group(1), rubric, heading) if first else None
+        if qid:
+            return [qid], qid
+        parts = [q.id for q in rubric.questions if _problem_and_part(q.id)[0] == heading]
+        return (parts if text.strip() else []), heading
+    return [], context
 
 
 def identity_from_notes(notes: str) -> tuple[str, str]:
@@ -206,7 +315,8 @@ def transcribe_submission(
             continue
         trs.append(tr)
         for ans in tr.answers:
-            prev_qid = match_question(ans.question_id, rubric) or prev_qid
+            for label, text in split_labelled(ans.question_id, ans.text):
+                prev_qid = assign_answer(label, text, rubric, prev_qid)[1]
     return trs, flags
 
 
@@ -215,7 +325,16 @@ def page_identity(tr: PageTranscription | None) -> tuple[str, str]:
     if tr is None:
         return "", ""
     note_name, note_roll = identity_from_notes(tr.notes)
-    return (tr.student_name.strip() or note_name), (tr.roll_number.strip() or note_roll)
+    return (tr.student_name.strip() or note_name), clean_roll(tr.roll_number.strip() or note_roll)
+
+
+_ROLL_PREFIX = re.compile(r"^(?:(?:reg(?:istration)?|roll|student|id)\b\.?\s*)?(?:(?:no|number)\b\.?\s*)?[#:.\-\s]*", re.I)
+
+
+def clean_roll(roll: str) -> str:
+    """'Reg # 2023999' / 'Roll No: 2023999' -> '2023999'. The model copies the label from some pages and
+    not others; on the real AI341 batch '2023999' vs 'Reg # 2023999' split one script into two students."""
+    return _ROLL_PREFIX.sub("", roll.strip()) or roll.strip()
 
 
 def same_student(a: tuple[str, str], b: tuple[str, str]) -> bool | None:
@@ -281,6 +400,7 @@ def grade_transcribed(
     legible: dict[str, bool] = {}
     name = roll = ""
     last_qid = ""  # question the previous page ended on, for unlabeled text at the top of a page
+    context = ""  # last question or 'Problem N' heading seen, for bare part labels like 'b)'
     for i, tr in enumerate(trs, 1):
         if tr is None:
             flags.append(Flag(student_id=sub.student_id, kind="llm_error",
@@ -297,15 +417,21 @@ def grade_transcribed(
                 flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
                                   detail=f"Page {i}: unlabeled text at the top of the first page: {cont[:150]}"))
         for ans in tr.answers:
-            qid = match_question(ans.question_id, rubric)
-            if qid is None:
-                if ans.text.strip():
+            for label, text in split_labelled(ans.question_id, ans.text):
+                targets, context = assign_answer(label, text, rubric, context)
+                if not targets:
+                    if text.strip():
+                        flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
+                                          detail=f"Page {i}: text not matched to a question: {text[:150]}"))
+                    continue
+                if len(targets) > 1:
                     flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
-                                      detail=f"Page {i}: text not matched to a question: {ans.text[:150]}"))
-                continue
-            texts.setdefault(qid, []).append(ans.text.strip())
-            legible[qid] = legible.get(qid, True) and ans.legible
-            last_qid = qid
+                                      detail=f"Page {i}: '{label}' had no part labels, so its text was given to "
+                                             f"{', '.join(targets)}; check those marks: {text[:120]}"))
+                for qid in targets:
+                    texts.setdefault(qid, []).append(text.strip())
+                    legible[qid] = legible.get(qid, True) and ans.legible
+                last_qid = targets[-1] if len(targets) == 1 else last_qid
 
     graded: list[GradedQuestion] = []
     for q in rubric.questions:

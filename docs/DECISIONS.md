@@ -239,3 +239,64 @@ reproducibility (CLAUDE.md rule 5) for no visible gain.
 
 **Trade-off:** Two names in the repo. README and CLAUDE.md say so in their first lines.
 
+
+## D12: Make page reading survive real handwritten scripts
+Accepted · 2026-12-09 (found on the first real batch: 6 AI341 Assignment 1 scripts, 59 pages)
+
+**What happened:** Every earlier test used synthetic scripts. On the real batch, `qwen3-vl:8b-instruct`
+read page 1 well and then lost most other pages. It transcribed the page correctly and then, instead of
+closing the JSON, repeated one line ("= sum Ckm Bmj", "[illegible]", or a sentence in `notes`) until the
+3000-token cap: about 3 minutes per attempt, 3 attempts, and the page was still lost (about 8 minutes per
+page; the first script would have taken about an hour and stayed incomplete). Ollama also stopped some
+replies itself with HTTP 500 "token repeat limit reached", which the app treated as a lost page.
+
+**Decision:**
+1. The schema sent to Ollama marks every field required, in order (`llm.strict_schema`), so the model must
+   write `answers` before the free `notes` field; short free-text fields have a `maxLength`.
+2. Replies are streamed; when the end of the reply becomes one chunk repeated 5+ times (150+ characters),
+   the stream is stopped, the repeat is cut off and the JSON is closed (`llm.repeat_start`, `llm.salvage`).
+   The kept reply is marked: the last answer is "not fully legible" and the page note says the reply was
+   cut, so the instructor sees a flag. A reply that cannot be closed is retried from a clean start.
+3. Server errors in the middle of a reply count as one failed attempt, not a lost page.
+4. Students write "Problem 2" and then "a)", "b)"; the model copies those bare labels or puts a whole page
+   under one label. Answers are split at lines that start with a heading or part label. A bare part takes
+   its problem number from the nearest heading above it, else from the model's own label (first version
+   took it from the previous page and filed a whole Problem 4 page under 3a, 3b, 3d). The student's own
+   leading part label beats the model's ("3d" on "c) ...") . Text before the answer's own label line goes
+   to the previous question if that is in the same problem, else it is the new problem's setup. A label
+   that jumps back a problem ("1e" right after 2d) is read as the current problem's part, and a heading
+   with no part labels gives its text to every part of that problem with a flag
+   (`grader.split_labelled`, `grader.assign_answer`).
+5. Roll numbers are compared without their labels ("Reg # 2023999" = "2023999"); the label difference
+   had split one script into two students (`grader.clean_roll`).
+
+**Rejected:** a repetition penalty (`repeat_penalty` 1.1). It stopped some loops but merged a whole page
+into one answer and still looped on 3 of 4 dense pages. Qwen's suggested sampling (temperature 0.7,
+presence penalty 1.5) invented matrix entries that were not on the page. The 30B model also cut a page
+short and listed every question with empty text, at about 4x the time.
+
+**Why (requirement):** The prototype must work on the real target data (spec §20, prototype; robustness
+section), and an honest evaluation needs every page read. Every rule is plain code with a test.
+
+**Trade-off:** A cut reply can miss a line the model would have written after the loop; the flag makes the
+instructor check that page. The label rules are heuristics: a student who goes back to an earlier problem
+mid-script will be filed under the current one, and the review screen shows the page next to each answer.
+
+**Result on the real batch** (`experiments/results/summary/real_a1/`, content marks /79, 150 parts, 6 students):
+
+| Marker | Part MAE | Exact | Within 0.5 | Mean total error | Answers not found |
+|---|---|---|---|---|---|
+| Claude by hand (not blind) | 0.050 | 91.3% | 98.7% | -0.25 | 0 |
+| Local grader, as run | 0.977 | 44.7% | 56.0% | -19.25 | 28 |
+| Same page readings, fixed label code (items 4-5) | 0.713 | 52.7% | 65.3% | -12.67 | 17 |
+
+The as-run job took 2 h 4 min for 59 pages (40 page/mark replies were cached from earlier attempts). The
+grader under-marks every student. After the label fixes, 39 of the 76 marks lost come from 17 answers it
+never found: parts the model merged into one answer with no "b)" line (S1's 4b-4d under 4a), sub-parts
+numbered "(2)", "(3)" instead of "c)", "d)", and pages cut short by a loop. The other 37 come from answers
+it found but marked lower: the 8B model misreads handwritten maths ("z_p^2" as "2p^2", "1/z_j" as "2j") and
+then marks the misread text, is stricter than the instructor on presentation criteria, and once claimed the
+rubric's formula was wrong. It over-marked 4b for the two copying-group students the instructor penalised.
+Of the 52 parts off by 1 mark or more, 36 carried a review flag (51 of the 98 others also did). Conclusion
+for the report: on real handwriting the app proposes marks for an instructor to review; it is not an
+unattended marker.

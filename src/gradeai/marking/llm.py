@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from pathlib import Path
 from typing import TypeVar
 
@@ -93,6 +94,113 @@ def _encode_image(path: str | Path) -> str:
     return base64.b64encode(Path(path).read_bytes()).decode("ascii")
 
 
+def strict_schema(schema: type[BaseModel]) -> dict:
+    """The JSON schema sent to Ollama, with every property marked required (in declared order).
+
+    Ollama turns the schema into a grammar. Fields with defaults are optional there, and optional fields
+    may come in any order or not at all. On real handwritten scripts qwen3-vl jumped straight to the free
+    `notes` field, wrote one sentence a hundred times until the token cap, and never gave `answers`
+    (found on the real AI341 batch, DECISIONS D12). Requiring every field, in order, makes the model
+    transcribe first; `maxLength` on short free-text fields (set with json_schema_extra) bounds a loop.
+    Pydantic still validates replies against the normal model, so defaults keep working."""
+    def fix(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object" and "properties" in node:
+                node["required"] = list(node["properties"])
+            for v in node.values():
+                fix(v)
+        elif isinstance(node, list):
+            for v in node:
+                fix(v)
+        return node
+    return fix(schema.model_json_schema())
+
+
+# Ends of a reply that was cut inside a string, for the schemas the app uses (fields in schema order, see
+# strict_schema). Tried in turn; the first that gives a valid object wins.
+_CLOSERS = (
+    '"}',                                                              # inside the last field
+    '", "legible": false}], "notes": ""}',                             # inside an answer's text
+    '"}], "notes": ""}',                                               # inside an answer's last field
+    '", "answers": [], "notes": ""}',                                  # inside the continuation
+    '", "evidence": ""}], "comment": "", "confidence": "low"}',        # inside a criterion's reason
+    '"}], "comment": "", "confidence": "low"}',                       # inside a criterion's evidence
+    '", "confidence": "low"}',                                         # inside the comment
+)
+CUT_NOTE = "The model started repeating itself on this page, so its reply was cut there. Check this page."
+
+
+def repeat_start(text: str, min_span: int = 150) -> int | None:
+    """Where a run of one repeated chunk (5+ copies, 150+ characters) at the end of `text` begins, keeping
+    one copy; None if the text does not end in such a loop.
+
+    On real scripts qwen3-vl transcribes a page correctly and then, instead of closing the JSON, writes the
+    same line ("= sum Ckm Bmj", "[illegible]") until the token cap: about 3 minutes wasted per attempt and
+    the whole page lost (DECISIONS D12). Short repeats such as a row of zeros are below `min_span`."""
+    tail = text[-4000:]
+    for m in re.finditer(r"(.{4,300}?)\1{4,}", tail, re.S):
+        unit = m.group(1)
+        if len(m.group(0)) >= min_span and len(tail) - m.end() < len(unit) + 5:
+            start = len(text) - len(tail) + m.start()
+            while start >= len(unit) and text[start - len(unit):start] == unit:
+                start -= len(unit)  # the loop may have begun before the window we searched
+            return start + len(unit)
+    return None
+
+
+def salvage(text: str, schema: type[T]) -> T | None:
+    """Close a reply that was cut inside a string and validate it; None if no ending fits."""
+    body = text.rstrip()
+    while body.endswith("\\") and not body.endswith("\\\\"):
+        body = body[:-1]  # do not leave half an escape sequence before the closing quote
+    for closer in _CLOSERS:
+        try:
+            obj = schema.model_validate(json.loads(body + closer))
+        except (json.JSONDecodeError, ValidationError):
+            continue
+        # Make sure a person looks: the last answer is marked unreadable and the reason is noted.
+        if getattr(obj, "answers", None):
+            obj.answers[-1].legible = False
+        if hasattr(obj, "notes"):
+            obj.notes = CUT_NOTE
+        if hasattr(obj, "confidence"):
+            obj.confidence = "low"
+        return obj
+    return None
+
+
+def _chat(payload: dict, timeout: float) -> tuple[str, str, bool]:
+    """Stream one reply. Returns (content, thinking, cut): `cut` is True when the reply was stopped because
+    it began repeating, or ran into the token cap."""
+    content: list[str] = []
+    thinking: list[str] = []
+    with requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=timeout, stream=True) as r:
+        if r.status_code == 400 and "think" in r.text:
+            raise _NoThinkSwitch()
+        r.raise_for_status()
+        for i, line in enumerate(r.iter_lines()):
+            if not line:
+                continue
+            chunk = json.loads(line)
+            if "error" in chunk:
+                raise requests.HTTPError(chunk["error"])
+            msg = chunk.get("message", {})
+            content.append(msg.get("content", ""))
+            thinking.append(msg.get("thinking", "") or "")
+            if chunk.get("done"):
+                return "".join(content), "".join(thinking), chunk.get("done_reason") == "length"
+            if i % 40 == 39:
+                text = "".join(content)
+                cut = repeat_start(text)
+                if cut is not None:
+                    return text[:cut], "".join(thinking), True  # closing the stream stops the generation
+    return "".join(content), "".join(thinking), True
+
+
+class _NoThinkSwitch(Exception):
+    pass
+
+
 def ask(
     prompt: str,
     schema: type[T],
@@ -103,7 +211,13 @@ def ask(
     max_tokens: int = 2048,
     timeout: float = 600.0,
 ) -> T:
-    """Send one prompt (with optional page images) and return a validated `schema` instance."""
+    """Send one prompt (with optional page images) and return a validated `schema` instance.
+
+    Up to three attempts. A reply that was cut (looping or token cap) is closed and kept if it validates,
+    marked for checking (see `salvage`); otherwise the next attempt starts fresh, because showing a model
+    its own 3000-token loop only makes the next reply loop too. A short invalid reply is shown back with
+    the error. Server errors in the middle of a reply (Ollama returned HTTP 500 a few times on the real
+    batch) count as a failed attempt instead of losing the page."""
     _check_local(OLLAMA_URL)
     messages = []
     if system:
@@ -116,39 +230,50 @@ def ask(
     first = list(messages)
     last_err = ""
     temperature = 0.0
+    use_think_switch = True
     for attempt in range(3):
-        if attempt == 1:
-            messages.append({"role": "user", "content": f"Your last reply was invalid: {last_err[:500]}. "
-                                                         "Reply again with JSON that matches the schema exactly."})
-        elif attempt == 2:
+        if attempt == 2:
             # Some models (seen with mistral-small3.2) repeat the same broken JSON when shown it again;
             # a clean start with a little randomness usually gets a valid reply.
             messages, temperature = list(first), 0.3
         payload = {
             "model": model,
             "messages": messages,
-            "format": schema.model_json_schema(),
-            "stream": False,
-            "think": False,  # we want the answer, not a long hidden chain of thought
+            "format": strict_schema(schema),
+            "stream": True,
             # max_tokens caps runaway generations (a stuck model otherwise runs until the timeout)
             "options": {"temperature": temperature, "num_ctx": num_ctx, "num_predict": max_tokens},
         }
+        if use_think_switch:
+            payload["think"] = False  # we want the answer, not a long hidden chain of thought
         try:
-            r = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=timeout)
-            if r.status_code == 400 and "think" in r.text:
-                payload.pop("think")  # model without a thinking switch
-                r = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=timeout)
-            r.raise_for_status()
+            try:
+                content, thinking, cut = _chat(payload, timeout)
+            except _NoThinkSwitch:
+                use_think_switch = False  # model without a thinking switch
+                payload.pop("think")
+                content, thinking, cut = _chat(payload, timeout)
+        except requests.ConnectionError as exc:
+            raise LLMError(f"Ollama is not reachable at {OLLAMA_URL} (model {model!r}): {exc}") from exc
         except requests.RequestException as exc:
-            raise LLMError(f"Ollama request failed for model {model!r}: {exc}") from exc
-        msg = r.json().get("message", {})
-        content = msg.get("content", "")
-        if not content.strip() and msg.get("thinking"):
+            last_err = f"Ollama error: {exc}"
+            messages = list(first)
+            continue
+        if not content.strip() and thinking:
             raise LLMError(f"Model {model!r} spent its whole reply on hidden reasoning and gave no answer. "
                            "Use a non-thinking version (e.g. qwen3-vl:8b-instruct).")
-        messages.append({"role": "assistant", "content": content})
         try:
             return schema.model_validate(json.loads(content))
         except (json.JSONDecodeError, ValidationError) as exc:
             last_err = str(exc)
+        if cut:
+            kept = salvage(content, schema)
+            if kept is not None:
+                return kept
+            messages = list(first)
+        else:
+            messages = messages + [
+                {"role": "assistant", "content": content},
+                {"role": "user", "content": f"Your last reply was invalid: {last_err[:500]}. "
+                                            "Reply again with JSON that matches the schema exactly."}]
     raise LLMError(f"Model {model!r} did not return valid {schema.__name__}: {last_err[:300]}")

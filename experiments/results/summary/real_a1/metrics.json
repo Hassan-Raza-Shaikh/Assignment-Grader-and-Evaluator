@@ -1,0 +1,144 @@
+{
+ "note": "Content marks only (/79; the 21 presentation marks are excluded). Instructor = per-part sums of the gradebook checkpoints. Claude's marks were not blind: the instructor's feedback text was seen before marking. Students anonymised S1..S6.",
+ "claude": {
+  "parts": 150,
+  "mae": 0.05,
+  "exact": 0.913,
+  "within_half": 0.987,
+  "mean_total_error": -0.25,
+  "total_mae": 0.58,
+  "totals_vs_instructor": {
+   "S1": [
+    65.0,
+    65.5
+   ],
+   "S2": [
+    78.0,
+    78.0
+   ],
+   "S3": [
+    75.5,
+    75.5
+   ],
+   "S4": [
+    65.5,
+    66.5
+   ],
+   "S5": [
+    65.5,
+    66.5
+   ],
+   "S6": [
+    76.5,
+    75.5
+   ]
+  }
+ },
+ "grader_as_run": {
+  "parts": 150,
+  "mae": 0.977,
+  "exact": 0.447,
+  "within_half": 0.56,
+  "mean_total_error": -19.25,
+  "total_mae": 19.25,
+  "totals_vs_instructor": {
+   "S1": [
+    49.5,
+    65.5
+   ],
+   "S2": [
+    38.5,
+    78.0
+   ],
+   "S3": [
+    54.5,
+    75.5
+   ],
+   "S4": [
+    58.0,
+    66.5
+   ],
+   "S5": [
+    50.5,
+    66.5
+   ],
+   "S6": [
+    61.0,
+    75.5
+   ]
+  },
+  "students_found": 7,
+  "answers_found": 122,
+  "answers_missing": 28,
+  "marks_lost_on_missing": 70.0,
+  "found_answers_mae": 0.627,
+  "found_answers_exact": 0.549,
+  "found_answers_net_error": -45.5,
+  "flags": {
+   "unmapped_text": 11,
+   "model_disagreement": 47,
+   "low_confidence": 14,
+   "illegible": 17,
+   "missing_answer": 50,
+   "identity": 2,
+   "near_duplicate": 2,
+   "inconsistent": 30,
+   "llm_error": 1
+  },
+  "seconds": 7453.8,
+  "pages": 59,
+  "how": "Job 20261209 run (D12 first half). The script split in two by the identity bug is combined part by part here."
+ },
+ "grader_replay_label_fix": {
+  "parts": 150,
+  "mae": 0.713,
+  "exact": 0.527,
+  "within_half": 0.653,
+  "mean_total_error": -12.67,
+  "total_mae": 12.67,
+  "totals_vs_instructor": {
+   "S1": [
+    50.0,
+    65.5
+   ],
+   "S2": [
+    61.5,
+    78.0
+   ],
+   "S3": [
+    65.5,
+    75.5
+   ],
+   "S4": [
+    60.0,
+    66.5
+   ],
+   "S5": [
+    53.5,
+    66.5
+   ],
+   "S6": [
+    61.0,
+    75.5
+   ]
+  },
+  "students_found": 6,
+  "answers_found": 133,
+  "answers_missing": 17,
+  "marks_lost_on_missing": 39.0,
+  "found_answers_mae": 0.511,
+  "found_answers_exact": 0.594,
+  "found_answers_net_error": -37.0,
+  "flags": {
+   "unmapped_text": 7,
+   "model_disagreement": 50,
+   "low_confidence": 15,
+   "illegible": 18,
+   "missing_answer": 17
+  },
+  "wrong_by_1_or_more": 52,
+  "wrong_by_1_or_more_with_a_flag": 36,
+  "other_parts_with_a_flag": "51 of 98",
+  "how": "Same cached page readings as the run; assembly/identity code after the D12 label fixes; only answers whose text changed were re-marked. No cross-student consistency check, so fewer flags than a full run."
+ }
+}

@@ -121,6 +121,71 @@ def test_question_labels_are_matched_loosely():
     assert match_question("unknown", r) is None and match_question("4", r) is None
 
 
+def test_bare_part_labels_use_the_problem_heading():
+    """Real scripts: 'Problem 2' heading, then 'a) ...', 'b)'; the model copied the bare labels (D12)."""
+    from gradeai.marking.grader import assign_answer, match_question
+    r = Rubric(questions=[Question(id=i, text="t", max_marks=1, criteria=[Criterion(id="C1", description="d", marks=1)])
+                          for i in ["1b", "1e", "2a", "2b", "2c"]])
+    assert match_question("Problem 2 (b)", r) == "2b"
+    ids, ctx = assign_answer("Problem 2:-", "a) r_p(z) = z_p^2 / S", r, "1e")
+    assert ids == ["2a"]
+    ids, ctx = assign_answer("b)", "dz/dz = ...", r, ctx)
+    assert ids == ["2b"] and assign_answer("c)", "S = ...", r, ctx)[0] == ["2c"]
+    assert assign_answer("b)", "x", r, "")[0] == []  # no problem known yet: flagged, not guessed
+    # A heading with no part labels: every part gets the text (the caller flags it).
+    assert assign_answer("Problem 2", "working without labels", r, "1e") == (["2a", "2b", "2c"], "2")
+    assert assign_answer("1b", "x", r, "2a")[0] == ["2b"]  # model put the wrong number on 'b)'
+    assert assign_answer("1e", "x", r, "2a")[0] == ["1e"]  # no 2e: keep what the model said
+
+
+def test_whole_page_under_one_label_is_split():
+    from gradeai.marking.grader import CONTINUED, split_labelled
+    text = "end of 1e\n\nProblem 2:-\na) first part\nb) second part"
+    assert split_labelled("1e", text) == [("1e", "end of 1e"), ("Problem 2:-", ""),
+                                          ("2a", "a) first part"), ("2b", "b) second part")]
+    # Label '3a' on text that first finishes the previous question: that part is a continuation.
+    pieces = split_labelled("3a", "(3,3) = 2/9\nProblem 3:-\na) u1 = t^2")
+    assert pieces[0] == (CONTINUED, "(3,3) = 2/9") and pieces[-1] == ("3a", "a) u1 = t^2")
+
+
+def test_bare_parts_take_the_problem_from_the_model_label():
+    """Real batch: label '4a' on '<setup> a) ... b) ...' after a page of 3e was filed under 3a, 3b (D12)."""
+    from gradeai.marking.grader import assign_answer, split_labelled
+    r = Rubric(questions=[Question(id=i, text="t", max_marks=1, criteria=[Criterion(id="C1", description="d", marks=1)])
+                          for i in ["1a", "3a", "3b", "3e", "4a", "4b"]])
+    pieces = split_labelled("4a", "T_1 = [2 0 -1]\na) indices\nb) y = T_2 v")
+    got, ctx = [], "3e"
+    for lab, txt in pieces:
+        ids, ctx = assign_answer(lab, txt, r, ctx)
+        got.append(ids)
+    assert got == [["4a"], ["4a"], ["4b"]]  # the setup is problem 4's, not a continuation of 3e
+    # The same shape on the first page of a script (no context yet) is not dropped.
+    lab, txt = split_labelled("1a", "c = (4,-1,7,2)^T\na) e^3 = ...")[0]
+    assert assign_answer(lab, txt, r, "")[0] == ["1a"]
+    # The student's written part label beats the model's: '3d' on 'c) ... d) ...' is 3c, then 3d.
+    assert [lab for lab, _ in split_labelled("3d", "c) dw/dt = sum\nd) u = Bx")] == ["3c", "3d"]
+    # Within the same problem it is a continuation of the part before.
+    assert assign_answer(split_labelled("4b", "rest of 4a\nb) y")[0][0], "rest of 4a", r, "4a")[0] == ["4a"]
+
+
+def test_roll_number_labels_do_not_split_a_script():
+    from gradeai.marking.grader import clean_roll, same_student
+    assert clean_roll("Reg # 2023999") == clean_roll("Reg#2023999") == clean_roll("Roll No: 2023999") == "2023999"
+    assert clean_roll("2023-115") == "2023-115"
+    assert same_student(("Sara Ahmed", "2023999"), ("", clean_roll("Reg # 2023999"))) is True
+
+
+def test_schema_sent_to_the_model_requires_every_field_in_order():
+    """Optional fields let qwen3-vl skip `answers` and loop in `notes` until the token cap (D12)."""
+    from gradeai.marking.llm import strict_schema
+    from gradeai.marking.schemas import PageTranscription
+    s = strict_schema(PageTranscription)
+    assert s["required"] == ["student_name", "roll_number", "continuation", "answers", "notes"]
+    assert s["properties"]["notes"]["maxLength"] == 300
+    assert s["$defs"]["PageAnswer"]["required"] == ["question_id", "text", "legible"]
+    assert PageTranscription.model_validate({}).answers == []  # replies are still validated with defaults
+
+
 def test_identity_recovered_from_notes():
     from gradeai.marking.grader import identity_from_notes
     assert identity_from_notes("The student's name is Zain Ali and their roll number is 2023-115.") == ("Zain Ali", "2023-115")
