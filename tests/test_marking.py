@@ -305,3 +305,13 @@ def test_fix_marks_normalises_labels_and_criterion_ids():
     assert [q.id for q in r.questions] == ["1", "2a", "3", "2b", "Quiz"]
     assert {q.criteria[0].id for q in r.questions} == {"C1"}
 
+
+
+def test_empty_part_is_marked_against_its_whole_problem():
+    """Real batch: 'c)' read as '(2)' left 5c empty though its working was under 5b (D12)."""
+    from gradeai.marking.grader import whole_problem_texts
+    r = Rubric(questions=[Question(id=i, text="t", max_marks=1, criteria=[Criterion(id="C1", description="d", marks=1)])
+                          for i in ["4a", "5a", "5b", "5c"]])
+    texts = {"5a": ["heading text", "a) depends"], "5b": ["heading text", "b) chain (2) stacked"], "4a": ["x"]}
+    assert whole_problem_texts(texts, r) == {"4": "x", "5": "heading text\na) depends\nb) chain (2) stacked"}
+    assert "6" not in whole_problem_texts(texts, r)  # a problem with no text stays a plain missing answer

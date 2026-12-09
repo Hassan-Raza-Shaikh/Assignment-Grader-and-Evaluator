@@ -269,6 +269,11 @@ replies itself with HTTP 500 "token repeat limit reached", which the app treated
    (`grader.split_labelled`, `grader.assign_answer`).
 5. Roll numbers are compared without their labels ("Reg # 2023999" = "2023999"); the label difference
    had split one script into two students (`grader.clean_roll`).
+6. A part with no answer of its own is marked against all of its problem's text, with a note telling the
+   marker to credit only working for that part, and is flagged (`grader.whole_problem_texts`). Looking at
+   the pages showed most "missing" answers were there under a neighbouring label: parts merged into one
+   answer, or margin labels misread ("c)" read as "(2)"). Mapping numbered sub-parts "(1), (2)" to letters
+   was considered and dropped: on the page that prompted it, the student had written c) and d).
 
 **Rejected:** a repetition penalty (`repeat_penalty` 1.1). It stopped some loops but merged a whole page
 into one answer and still looped on 3 of 4 dense pages. Qwen's suggested sampling (temperature 0.7,
@@ -289,6 +294,7 @@ mid-script will be filed under the current one, and the review screen shows the 
 | Claude by hand (not blind) | 0.050 | 91.3% | 98.7% | -0.25 | 0 |
 | Local grader, as run | 0.977 | 44.7% | 56.0% | -19.25 | 28 |
 | Same page readings, fixed label code (items 4-5) | 0.713 | 52.7% | 65.3% | -12.67 | 17 |
+| Same page readings, plus whole-problem fallback (item 6) | 0.577 | 56.7% | 70.0% | -7.75 | 17 marked by fallback |
 
 The as-run job took 2 h 4 min for 59 pages (40 page/mark replies were cached from earlier attempts). The
 grader under-marks every student. After the label fixes, 39 of the 76 marks lost come from 17 answers it
@@ -297,6 +303,11 @@ numbered "(2)", "(3)" instead of "c)", "d)", and pages cut short by a loop. The 
 it found but marked lower: the 8B model misreads handwritten maths ("z_p^2" as "2p^2", "1/z_j" as "2j") and
 then marks the misread text, is stricter than the instructor on presentation criteria, and once claimed the
 rubric's formula was wrong. It over-marked 4b for the two copying-group students the instructor penalised.
-Of the 52 parts off by 1 mark or more, 36 carried a review flag (51 of the 98 others also did). Conclusion
+Of the 52 parts off by 1 mark or more, 36 carried a review flag (51 of the 98 others also did).
+The whole-problem fallback (item 6) gave the 17 empty parts 29 marks where the instructor gave 35. It
+over-marked 3 of them (+3 on a copying-group 4b, +1, +0.5); where the working was really not on the page
+(a page cut short by a loop) it gave 0. After it, 45 parts are off by 1 mark or more and 29 of those are
+flagged. All three replays use the same 6 scripts the rules were developed on, so they are optimistic;
+a held-out set of real scripts is needed for a fair number. Conclusion
 for the report: on real handwriting the app proposes marks for an instructor to review; it is not an
 unattended marker.

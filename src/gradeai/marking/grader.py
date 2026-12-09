@@ -210,6 +210,30 @@ def assign_answer(label: str, text: str, rubric: Rubric, context: str) -> tuple[
     return [], context
 
 
+WHOLE_PROBLEM_NOTE = ("[No answer was labelled {qid}. Below is all of the student's Problem {number} working, "
+                      "which may include {qid} under another label. Mark only working that answers {qid}; "
+                      "if none does, award 0.]\n")
+
+
+def whole_problem_texts(texts: dict[str, list[str]], rubric: Rubric) -> dict[str, str]:
+    """Problem number -> all text found for its parts, in rubric order, each piece once.
+
+    Used for a part with no answer of its own. On the real AI341 batch most 'missing' answers were on the
+    page but under a neighbouring label: parts merged into one answer, or margin labels misread ('c)' read
+    as '(2)'). Marking the empty part against its whole problem lets the marker find that working; the
+    part is flagged so the instructor checks it (D12)."""
+    out: dict[str, list[str]] = {}
+    for q in rubric.questions:
+        number = _problem_and_part(q.id)[0]
+        if not number:
+            continue
+        pieces = out.setdefault(number, [])
+        for t in texts.get(q.id, []):
+            if t and t not in pieces:  # a heading's text is given to every part; keep it once
+                pieces.append(t)
+    return {n: "\n".join(p) for n, p in out.items() if p}
+
+
 def identity_from_notes(notes: str) -> tuple[str, str]:
     """Some models write 'The student's name is X and roll number is Y' into notes instead of the fields."""
     name = re.search(r"name\s*(?:is|:)\s*([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,3})", notes or "")
@@ -433,15 +457,25 @@ def grade_transcribed(
                     legible[qid] = legible.get(qid, True) and ans.legible
                 last_qid = targets[-1] if len(targets) == 1 else last_qid
 
+    problem_texts = whole_problem_texts(texts, rubric)
     graded: list[GradedQuestion] = []
     for q in rubric.questions:
         answer = "\n".join(t for t in texts.get(q.id, []) if t)
+        to_mark = answer
         if not answer:
-            flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="missing_answer",
-                              detail="No answer found for this part (blank, or written under another label)."))
+            number = _problem_and_part(q.id)[0]
+            if problem_texts.get(number):
+                answer = problem_texts[number]
+                to_mark = WHOLE_PROBLEM_NOTE.format(number=number, qid=q.id) + answer
+                flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="missing_answer",
+                                  detail=f"No answer was labelled {q.id}, so it was marked against all of the "
+                                         f"student's Problem {number} text. Check the page and the mark."))
+            else:
+                flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="missing_answer",
+                                  detail="No answer found for this part (blank, or written under another label)."))
         note(f"{name or sub.student_id}: marking Q{q.id}")
         try:
-            g = grade_answer(q, answer, rubric.notes, model=model, cache_dir=cache_dir)
+            g = grade_answer(q, to_mark, rubric.notes, model=model, cache_dir=cache_dir)
         except LLMError as exc:
             flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="llm_error", detail=str(exc)))
             g = QuestionGrade(question_id=q.id, confidence="low", criteria=[

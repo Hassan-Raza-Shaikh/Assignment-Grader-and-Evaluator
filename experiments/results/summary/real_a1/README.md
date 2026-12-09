@@ -5,7 +5,8 @@ Students are anonymised S1..S6; no names, reg numbers or answer text are stored 
 
 - `metrics.json`: per-part and total accuracy against the instructor's marks for (a) Claude marking by hand
   (not blind: the instructor's feedback was seen first), (b) the local grader as run
-  (`qwen3-vl:8b-instruct`, 2 h 4 min), and (c) the same page readings replayed through the fixed label code (D12).
+  (`qwen3-vl:8b-instruct`, 2 h 4 min), (c) the same page readings replayed through the fixed label code, and (d) that plus marking empty parts
+  against their whole problem (D12 items 4-6). (c) and (d) were developed on these same scripts, so they are optimistic.
 - `per_part.csv`: one row per source, student and part (awarded, instructor, answer found or not).
 
 Content marks only (/79); the 21 presentation marks in the gradebook are not part of the rubric.
