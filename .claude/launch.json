@@ -1,0 +1,53 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "gradeai-web",
+      "runtimeExecutable": "/usr/bin/env",
+      "runtimeArgs": [
+        "TOKENIZERS_PARALLELISM=false",
+        "/opt/miniconda3/bin/python3",
+        "scripts/serve.py",
+        "--no-browser",
+        "--port",
+        "8600"
+      ],
+      "port": 8600
+    },
+    {
+      "name": "gradeai-marker",
+      "runtimeExecutable": "/usr/bin/env",
+      "runtimeArgs": [
+        "TOKENIZERS_PARALLELISM=false",
+        "/opt/miniconda3/bin/python3",
+        "-m",
+        "streamlit",
+        "run",
+        "webapp/app.py",
+        "--server.headless",
+        "true",
+        "--server.port",
+        "8502"
+      ],
+      "port": 8502
+    },
+    {
+      "name": "gradeai-app",
+      "runtimeExecutable": "/usr/bin/env",
+      "runtimeArgs": [
+        "TOKENIZERS_PARALLELISM=false",
+        "PYTORCH_ENABLE_MPS_FALLBACK=1",
+        "/opt/miniconda3/bin/python3",
+        "-m",
+        "streamlit",
+        "run",
+        "app/streamlit_app.py",
+        "--server.headless",
+        "true",
+        "--server.port",
+        "8501"
+      ],
+      "port": 8501
+    }
+  ]
+}
