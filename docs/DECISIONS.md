@@ -353,3 +353,71 @@ The reader is kept; the misreads are absorbed on the marking side (item 9).
 
 **Still optimistic:** every rule and prompt above was developed on these same 6 scripts. The next batch of real
 scripts is the held-out test.
+
+## D13: Fresh end-to-end runs; reading-prompt additions reverted; DeepSeek-OCR hint rejected
+
+**Date:** 2026-12-10. **Serves:** prototype (spec §20, 10 marks) and the evidence rules (CLAUDE.md rules 1 and 10).
+**Data:** the same 6 real AI341 scripts as D12 (59 pages, owner's permission, git-ignored `data/`), so every number
+here is still on the tuning set. Numbers: `experiments/results/summary/real_a1/metrics.json` (rows `grader_fresh_*`).
+
+1. **Fresh runs instead of replays.** D12's numbers came from replays of cached page readings. A full run reads
+   every page again, so the reading prompt and the label code are tested together. With the D12 reading-prompt
+   additions (part labels in the margin; "use the question's notation to read an unclear symbol"; no commentary),
+   the fresh run was *worse* than the replay: part MAE 0.517 against 0.420, students' totals 5.25 marks low on
+   average against 2.17. On one script the reader wrote the question text from its prompt in place of 6 answers
+   (all marked 0), and on another it returned only the first line of two long answers.
+2. **The two prompt additions are removed.** The reading prompt is back to the one the 0.420 readings came from.
+   Fresh run with it (`grader_fresh_D13`): part MAE 0.443, exact 60.7%, within half a mark 74.7%, students' totals
+   2.75 marks low on average (mean absolute 2.75). This is the app as it stands for the held-out test. It differs
+   from the 0.420 replay only on S5, where the current label code gave the reader a different "previous question"
+   hint, so 7 pages were read again (64.0 against 67.5).
+   Trade-off: the margin-label line was meant to fix merged parts (D12); it is not tested on its own because
+   each full run takes about 2 hours and the two lines were added together.
+3. **Question-echo check** (`grader.echoes_question`). A part whose read text is 90% or more question text is flagged
+   ("the text read for this part is the question itself"). The 6 echoed parts scored 100% on this measure; no real
+   answer in three runs scored above 69%.
+4. **DeepSeek-OCR as a reader hint: rejected.** Every page (and half page) was first read by deepseek-ocr (local,
+   9-18 s a page), and its text was added to the reading prompt as a hint, with the instruction to trust the image
+   where the two disagree (`grader_fresh_D13_deepseek_hint`). It was much worse: part MAE 0.703, students' totals
+   11.08 marks low on average, and run time 2 h 49 min against about 1 h 46 min. On whole pages deepseek-ocr invents
+   structure (matrices that are not there), and the reader copied its errors instead of checking them: a 2 read as Δ,
+   "matrix 1, row 2" as "meeting 1, room 2", and text from parts 3c and 3d filed under 3a and 3b. It also returned
+   one roll number as "Key # 2023999", which split that script into three students. The D12 crop comparison (deepseek-ocr
+   best on look-alike symbols, 8 of 18) did not carry over to whole pages. Nothing from this experiment is in the
+   app.
+5. **Roll numbers under another label no longer split a script.** Two pages are the same student when their roll
+   numbers share the same run of 5 or more digits, and `clean_roll` drops any label words before such a run
+   ("Key # 2023999" → "2023999"). Test added.
+6. **Scoring tool for the held-out test** (`gradeai.marking.evaluate`, `scripts/evaluate_marking.py`). It reads a run's
+   `results.json` and an instructor-marks CSV (`student,part,marks` or one column per part) and writes anonymised
+   metrics (S1, S2, … in sorted key order): part error, totals, missing answers, and how many wrong marks each risk
+   level holds. On the D12 replay it reproduces the earlier numbers exactly (MAE 0.420, 36 parts off by 1 or more).
+   On `grader_fresh_D13`, parts rated high or medium hold 29 of the 38 parts that are off by 1 mark or more,
+   in 69 of 150 parts.
+7. **Parts can be marked in parallel** (`GRADEAI_GRADE_WORKERS`, default 1). Results are collected in rubric order,
+   so the output does not depend on the setting (test added). Whether it is faster depends on Ollama serving
+   parallel requests. Measured on the 32 GB M1 Pro with Ollama's default settings: 12 marking calls took 309 s
+   one at a time and 281 s three at a time (about 9% faster), with identical marks. Not worth it here, so the
+   default stays 1; a machine whose Ollama serves several requests at once can raise it.
+8. Replays and experiment arms are written to `data/marking/experiment_runs/`, which the batch list does not show.
+   The New-batch time estimate for the 8B reader now spans synthetic scripts (45 s a page) to the real ones
+   (108 s a page, uncached).
+
+9. **Drafting a rubric from a paper now asks for one entry per sub-part.** On the real AI341 paper (4 pages, no
+   answer key), the old prompt ("one entry per question or sub-part that receives marks") produced 5 whole-problem
+   entries, because marks are printed only per problem, and each entry's text was just the problem's title. The
+   marker, the label rules and the risk levels all work per part, so that rubric would have marked whole problems.
+   The new prompt asks for one entry per lettered part, with the part's own wording and any values from the
+   problem's introduction, and it allows a longer reply (8 min on this paper, against 4 min before). The redraft had
+   23 of the 25 parts with the right ids (3d and 3e were missing). It did not keep the printed problem totals:
+   almost every part got 5 marks, so the draft totals 120 against the paper's 100. The instructor still has to
+   check the parts and set the marks before approving; the draft saves typing, not judgement.
+
+| Fresh run (all 59 pages read again) | Part MAE | Exact | Within 0.5 | Mean total error | Time |
+|---|---|---|---|---|---|
+| D12 reading-prompt additions | 0.517 | 62.7% | 74.0% | -5.25 | 1 h 46 min |
+| Additions removed (app now) | 0.443 | 60.7% | 74.7% | -2.75 | mostly cached |
+| Additions removed + DeepSeek-OCR hint | 0.703 | 53.3% | 64.0% | -11.08 | 2 h 49 min |
+
+**Still optimistic:** the reading prompt that was kept is the one the 6 scripts were tuned with. The held-out
+scripts are the honest test, scored with `scripts/evaluate_marking.py`.

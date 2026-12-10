@@ -369,3 +369,56 @@ def test_lines_repeated_by_a_loop_are_dropped_and_flagged():
     out = drop_repeated_lines(tr).answers[0]
     assert out.text.split("\n") == ["u_1 = 1", loop, loop, "= 7", "= 7", "= 7"]  # short lines may repeat
     assert out.legible is False
+
+
+def test_parallel_marking_gives_the_same_result_in_rubric_order(monkeypatch):
+    """GRADE_WORKERS only changes speed: same marks, flags and order as marking one part at a time."""
+    import random
+    import time
+    from pathlib import Path
+
+    from gradeai.marking.ingest import Submission
+    from gradeai.marking.llm import LLMError
+
+    def fake_ask(prompt, schema, **kw):
+        time.sleep(random.random() / 50)  # finish out of order
+        if "Question 2" in prompt:
+            raise LLMError("model fell over")
+        return QuestionGrade(question_id="x", confidence="high", criteria=[])
+
+    monkeypatch.setattr(grader, "ask", fake_ask)
+    trs = [PageTranscription(answers=[PageAnswer(question_id="1", text="LIFO"), PageAnswer(question_id="2", text="x")])]
+    sub = Submission("s", [Path("s.pdf")], pages=[Path("a.png")])
+    out = []
+    for workers in (1, 4):
+        monkeypatch.setattr(grader, "GRADE_WORKERS", workers)
+        res, flags = grader.grade_transcribed(sub, trs, _rubric())
+        out.append((res.model_dump(), [f.model_dump() for f in flags]))
+    assert out[0] == out[1]
+    assert [q["question_id"] for q in out[0][0]["questions"]] == [q.id for q in _rubric().questions]
+    assert any(f["kind"] == "llm_error" and f["question_id"] == _rubric().questions[1].id for f in out[0][1])
+
+
+def test_reading_that_copies_the_question_is_caught():
+    q = "u_1 = t^2, u_2 = sin t, w = u_1 u_2. Write dw/dt via the chain rule over u_1 and u_2."
+    assert grader.echoes_question("u_1 = t^2, u_2 = sin t, w = u_1 u_2. Write dw/dt via the chain rule over u_1 and u_2.", q)
+    assert not grader.echoes_question("a) u1 = t^2, u2 = sint, w = u1 u2\ndw/dt = (sint)(2t) + (t^2)(cost)", q)
+    assert not grader.echoes_question("dw/dt", q)  # too short to judge
+
+
+def test_same_roll_number_under_another_label_does_not_split_a_script():
+    """D13: one page's roll came back as 'Key # 2023999' and the script was split into three students."""
+    from pathlib import Path
+
+    from gradeai.marking.grader import clean_roll, same_student, split_by_identity
+    from gradeai.marking.ingest import Submission
+    from gradeai.marking.schemas import PageTranscription
+
+    assert clean_roll("Key # 2023999") == "2023999" and clean_roll("Reg # 2023999") == "2023999"
+    assert clean_roll("2023-CS-17") == "2023-CS-17"  # roll numbers with letters are left alone
+    assert same_student(("Sara Ahmed", "2023999"), ("Key", "Key # 2023999"))
+    trs = [PageTranscription(student_name="Sara Ahmed", roll_number="2023999"),
+           PageTranscription(student_name="Key", roll_number="Key # 2023999"),
+           PageTranscription(roll_number="2023999")]
+    sub = Submission("s", [Path("s.pdf")], pages=[Path(f"p{i}.png") for i in range(3)])
+    assert len(split_by_identity(sub, trs)) == 1

@@ -23,10 +23,17 @@ DRAFT_PROMPT = """Read the question paper in the images{key_clause}.
 
 Produce a marking rubric:
 - title: the assignment / quiz name printed on the paper (e.g. "AI341 Quiz 2"), or "" if none.
-- One entry per question or sub-part that receives marks, using the label as printed (e.g. "1", "2a", "3(ii)").
-- max_marks: the marks printed on the paper for that part. If none are printed, choose sensible marks and say so in notes.
+- One entry per part the student answers separately. If a question or problem has lettered or numbered
+  sub-parts (a), b), (i), (ii)), make one entry for EACH sub-part, never one entry for the whole problem.
+  id: the question number followed by the part label as printed (e.g. "1", "2a", "3(ii)"; problem 4 part c -> "4c").
+- text: the full wording of that part, including any values or definitions it needs from the problem's
+  introduction, so the part can be marked on its own.
+- max_marks: the marks printed for that part. If marks are printed only for the whole problem, divide them
+  across its parts by the work each part needs, keep the problem's total, and say so in notes. If no marks
+  are printed at all, choose sensible marks and say so in notes.
 - criteria: 1 to 4 concrete, checkable criteria per part. Their marks must add up to max_marks.
 - model_answer: the expected answer or key points (from the answer key if given, otherwise your own best answer).
+- notes: anything the instructor should check, such as marks you divided or chose.
 {extra}"""
 
 TEXT_PROMPT = """Convert this marking scheme into the rubric structure. Keep every question, label, mark and
@@ -83,7 +90,9 @@ def draft_rubric(
     )
     pages = list(paper_pages) + list(key_pages)
     if len(pages) <= 4:
-        return _fix_marks(ask(prompt, Rubric, model=model, images=pages, system=SYSTEM, max_tokens=6000))
+        # One entry per sub-part makes long replies (25 parts on the real AI341 paper, D13), so allow room.
+        return _fix_marks(ask(prompt, Rubric, model=model, images=pages, system=SYSTEM, max_tokens=14000,
+                              num_ctx=32768))
     # Long papers: one page at a time, then merge (small local models handle few images per call).
     merged: dict[str, Question] = {}
     for page in pages:

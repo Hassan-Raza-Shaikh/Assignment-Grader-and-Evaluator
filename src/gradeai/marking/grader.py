@@ -13,7 +13,9 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, TypeVar
 
@@ -38,11 +40,17 @@ PROMPT_VERSION = "v4"  # v3: continuation field; v4: strict schema and loop cut-
 # is part of every cache key too, so editing a prompt re-asks the model without bumping this.
 T = TypeVar("T", bound=BaseModel)
 CACHE_STATS = {"hit": 0, "miss": 0}  # read by run.py so timings from cached re-runs are not mistaken for speed
+# Parts marked at once per student. 1 (one at a time) unless measured faster on this machine; needs Ollama to
+# serve parallel requests (OLLAMA_NUM_PARALLEL). On the 32 GB M1 Pro, 3 at once was only 9% faster (D13).
+GRADE_WORKERS = max(1, int(os.environ.get("GRADEAI_GRADE_WORKERS", "1")))
 
 TRANSCRIBE_SYSTEM = (
     "You transcribe students' handwritten exam answers exactly as written. You never correct, "
     "improve or complete the student's work, and you never grade."
 )
+# Two D12 additions (margin part labels; "use the question's notation") were removed after a fresh run:
+# the reader then copied question text in place of answers and cut answers short (part MAE 0.420 -> 0.517
+# on the 6 real scripts, D13). This is the prompt those 0.420 readings came from.
 TRANSCRIBE_PROMPT = """This image is page {page_no} of one student's answer script.
 
 Questions on this paper (label: question):
@@ -53,15 +61,11 @@ Transcribe ALL writing on this page; do not skip anything.
   the previous page's answer (the previous page ended in question {prev_qid}). Leave empty if the page starts
   with a question label.
 - answers: one entry per labelled answer. question_id: the label the student wrote (match it to the list
-  above); "unknown" if you cannot tell. Part labels such as a), b), (c) are often in the left margin:
-  start a new answer at each one and copy the label at the start of its text.
+  above); "unknown" if you cannot tell.
 - text: exactly what the student wrote, including mistakes and crossed-out-but-readable working only if
   it is clearly part of the answer. Write maths in plain text (x^2, sqrt(x), a/b, integral(...)).
   Describe any diagram, graph or table as [Diagram: ...] with its labels and values.
 - legible: false if any part is unreadable; write [illegible] where words cannot be read.
-- Use the question's notation to read an unclear symbol (a letter that could be z or 2 in z_p, a partial
-  derivative sign), but copy the student's own steps and numbers even when they are wrong. Never add
-  comments, checks or judgements of the work: only what is written on the page.
 Put the student's name in student_name and the roll/registration number in roll_number exactly as
 written (leave them empty if not on this page). Do not put them in notes."""
 
@@ -233,6 +237,18 @@ def mark_flags(student_id: str, gq: GradedQuestion, q: Question) -> list[Flag]:
                         detail=f"Marking model gave {gq.awarded:g}, our trained scorer gave "
                                f"{gq.second_opinion:g} (out of {q.max_marks:g}). Check the answer."))
     return out
+
+
+def echoes_question(answer: str, question_text: str, threshold: float = 0.9) -> bool:
+    """True if the text read for a part is (almost) all question text: the reader copied the question from
+    its prompt instead of the student's work. Seen on 6 parts of one real script (D13): those texts were
+    100% question, while no real answer on the 6 scripts was more than 69%. Short answers are skipped."""
+    a = re.sub(r"[^a-z0-9]+", "", answer.lower())
+    b = re.sub(r"[^a-z0-9]+", "", question_text.lower())
+    if len(a) < 30 or not b:
+        return False
+    found = sum(m.size for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+    return found / len(a) >= threshold
 
 
 WHOLE_PROBLEM_NOTE = ("[No answer was labelled {qid}. Below is all of the student's Problem {number} working, "
@@ -499,7 +515,17 @@ _ROLL_PREFIX = re.compile(r"^(?:(?:reg(?:istration)?|roll|student|id)\b\.?\s*)?(
 def clean_roll(roll: str) -> str:
     """'Reg # 2023999' / 'Roll No: 2023999' -> '2023999'. The model copies the label from some pages and
     not others; on the real AI341 batch '2023999' vs 'Reg # 2023999' split one script into two students."""
-    return _ROLL_PREFIX.sub("", roll.strip()) or roll.strip()
+    roll = roll.strip()
+    labelled = re.fullmatch(r"[A-Za-z .#:/\-]*?(\d{5,})\s*", roll)  # 'Key # 2023999': any label words, then the number
+    if labelled:
+        return labelled.group(1)
+    return _ROLL_PREFIX.sub("", roll) or roll
+
+
+def _roll_digits(roll: str) -> str:
+    """The longest run of 5+ digits in a roll number, or '' (D13: 'Key # 2023999' vs '2023999')."""
+    runs = re.findall(r"\d{5,}", roll)
+    return max(runs, key=len) if runs else ""
 
 
 def same_student(a: tuple[str, str], b: tuple[str, str]) -> bool | None:
@@ -507,6 +533,8 @@ def same_student(a: tuple[str, str], b: tuple[str, str]) -> bool | None:
     compared and both differ; None if they cannot be compared (e.g. one page has only a name, the other
     only a roll). Only a clear False starts a new student, so a misread name alone never splits a script."""
     (na, ra), (nb, rb) = a, b
+    if _roll_digits(ra) and _roll_digits(ra) == _roll_digits(rb):  # same number under different labels
+        return True
     ra, rb = (re.sub(r"[^a-z0-9]", "", r.lower()) for r in (ra, rb))
     na, nb = (" ".join(n.lower().split()) for n in (na, nb))
     if ra and rb and ra == rb:
@@ -604,7 +632,7 @@ def grade_transcribed(
                 last_qid = targets[-1] if len(targets) == 1 else last_qid
 
     problem_texts = whole_problem_texts(texts, rubric)
-    graded: list[GradedQuestion] = []
+    jobs = []  # (question, answer shown to the instructor, text sent to the marker, pages)
     for q in rubric.questions:
         answer = "\n".join(t for t in texts.get(q.id, []) if t)
         to_mark = answer
@@ -621,12 +649,29 @@ def grade_transcribed(
             else:
                 flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="missing_answer",
                                   detail="No answer found for this part (blank, or written under another label)."))
+        jobs.append((q, answer, to_mark, pages))
+
+    def mark(job) -> QuestionGrade | LLMError:
+        q, _, to_mark, _ = job
         note(f"{name or sub.student_id}: marking Q{q.id}")
         try:
-            g = grade_answer(q, to_mark, rubric.notes, model=model, cache_dir=cache_dir,
-                             corrections=(corrections or {}).get(q.id))
+            return grade_answer(q, to_mark, rubric.notes, model=model, cache_dir=cache_dir,
+                                corrections=(corrections or {}).get(q.id))
         except LLMError as exc:
-            flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="llm_error", detail=str(exc)))
+            return exc
+
+    # Parts are independent, so they can be marked at the same time when Ollama serves parallel requests
+    # (GRADE_WORKERS). Results are collected in rubric order, so output does not depend on the setting.
+    if GRADE_WORKERS > 1:
+        with ThreadPoolExecutor(GRADE_WORKERS) as pool:
+            marks = list(pool.map(mark, jobs))
+    else:
+        marks = [mark(job) for job in jobs]
+
+    graded: list[GradedQuestion] = []
+    for (q, answer, _, pages), g in zip(jobs, marks):
+        if isinstance(g, LLMError):
+            flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="llm_error", detail=str(g)))
             g = QuestionGrade(question_id=q.id, confidence="low", criteria=[
                 CriterionMark(criterion_id=c.id, awarded=0.0, reason="Not marked: model error.") for c in q.criteria])
         gq = GradedQuestion(
@@ -637,6 +682,10 @@ def grade_transcribed(
         if not gq.legible:
             flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="illegible",
                               detail="Parts of this answer could not be read; check the page."))
+        if echoes_question(answer, q.text):
+            flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="illegible",
+                              detail="The text read for this part is the question itself, not the student's "
+                                     "work: the page was probably misread. Check the page and the mark."))
         if scorer is not None and answer:
             gq.second_opinion = scorer.score_question(q, answer)
         flags.extend(mark_flags(sub.student_id, gq, q))

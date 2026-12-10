@@ -175,7 +175,7 @@ function DraftFromPaper({ open, onClose, model, onDone }: { open: boolean; onClo
           <textarea rows={2} className={inputClass} value={instructions} onChange={(e) => setInstructions(e.target.value)}
             placeholder="e.g. Method marks count. Accept any valid algorithm." />
         </label>
-        {busy && <Spinner label={`Reading the paper with ${model}… usually 1–2 minutes.`} />}
+        {busy && <Spinner label={`Reading the paper with ${model}… a few minutes; a long paper with many parts can take about 10.`} />}
         {error && <Callout tone="red">{error}</Callout>}
       </div>
     </Dialog>

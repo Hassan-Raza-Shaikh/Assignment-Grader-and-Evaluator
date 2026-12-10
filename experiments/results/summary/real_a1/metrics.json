@@ -299,5 +299,170 @@
   "wrong_by_1_or_more_with_a_flag": 21,
   "other_parts_with_a_flag": "62 of 114",
   "how": "Plus: the marking prompt treats single-symbol reading slips as reading errors (all parts re-marked)."
+ },
+ "grader_fresh_D12_new_reading_prompt": {
+  "parts": 150,
+  "mae": 0.517,
+  "exact": 0.627,
+  "within_half": 0.74,
+  "mean_total_error": -5.25,
+  "total_mae": 5.25,
+  "totals_vs_instructor": {
+   "S1": [
+    62.5,
+    65.5
+   ],
+   "S2": [
+    75.0,
+    78.0
+   ],
+   "S3": [
+    69.0,
+    75.5
+   ],
+   "S4": [
+    57.5,
+    66.5
+   ],
+   "S5": [
+    66.5,
+    66.5
+   ],
+   "S6": [
+    65.5,
+    75.5
+   ]
+  },
+  "students_found": 6,
+  "answers_found": 139,
+  "answers_missing": 11,
+  "marks_lost_on_missing": 21.0,
+  "found_answers_mae": 0.493,
+  "found_answers_exact": 0.64,
+  "found_answers_net_error": -34.5,
+  "flags": {
+   "unmapped_text": 7,
+   "model_disagreement": 68,
+   "low_confidence": 14,
+   "missing_answer": 11,
+   "illegible": 4,
+   "llm_error": 2
+  },
+  "wrong_by_1_or_more": 39,
+  "wrong_by_1_or_more_with_a_flag": 26,
+  "other_parts_with_a_flag": "59 of 111",
+  "how": "Fresh end-to-end run of commit d184e5c: every page read again with the D12 reading-prompt additions (margin labels, use the question's notation, no commentary), halves, repeated-line guard, tolerant marking. No cross-student check. The reader copied question text into 6 parts of one script and cut answers short; prompt reverted (D13).",
+  "seconds": 6352.2,
+  "pages": 59
+ },
+ "grader_fresh_D13": {
+  "parts": 150,
+  "mae": 0.443,
+  "exact": 0.607,
+  "within_half": 0.747,
+  "mean_total_error": -2.75,
+  "total_mae": 2.75,
+  "totals_vs_instructor": {
+   "S1": [
+    65.5,
+    65.5
+   ],
+   "S2": [
+    73.5,
+    78.0
+   ],
+   "S3": [
+    70.5,
+    75.5
+   ],
+   "S4": [
+    66.0,
+    66.5
+   ],
+   "S5": [
+    64.0,
+    66.5
+   ],
+   "S6": [
+    71.5,
+    75.5
+   ]
+  },
+  "students_found": 6,
+  "answers_found": 139,
+  "answers_missing": 11,
+  "marks_lost_on_missing": 24.0,
+  "found_answers_mae": 0.417,
+  "found_answers_exact": 0.619,
+  "found_answers_net_error": -18.0,
+  "flags": {
+   "unmapped_text": 8,
+   "missing_answer": 11,
+   "model_disagreement": 64,
+   "low_confidence": 15,
+   "illegible": 25
+  },
+  "wrong_by_1_or_more": 38,
+  "wrong_by_1_or_more_with_a_flag": 24,
+  "other_parts_with_a_flag": "69 of 112",
+  "how": "Fresh end-to-end run with the reading prompt restored to the one the 0.420 readings came from, current label code (so some pages are re-read with a different previous-question hint), halves, guards, tolerant marking. No cross-student check. This is the app as it stands for the held-out test.",
+  "seconds": 663.8,
+  "pages": 59
+ },
+ "grader_fresh_D13_deepseek_hint": {
+  "parts": 150,
+  "mae": 0.703,
+  "exact": 0.533,
+  "within_half": 0.64,
+  "mean_total_error": -11.08,
+  "total_mae": 11.08,
+  "totals_vs_instructor": {
+   "S1": [
+    48.0,
+    65.5
+   ],
+   "S2": [
+    73.0,
+    78.0
+   ],
+   "S3": [
+    57.0,
+    75.5
+   ],
+   "S4": [
+    61.5,
+    66.5
+   ],
+   "S5": [
+    59.0,
+    66.5
+   ],
+   "S6": [
+    62.5,
+    75.5
+   ]
+  },
+  "students_found": 8,
+  "answers_found": 142,
+  "answers_missing": 8,
+  "marks_lost_on_missing": 17.0,
+  "found_answers_mae": 0.669,
+  "found_answers_exact": 0.549,
+  "found_answers_net_error": -57.0,
+  "flags": {
+   "unmapped_text": 9,
+   "missing_answer": 55,
+   "model_disagreement": 65,
+   "illegible": 37,
+   "low_confidence": 29,
+   "llm_error": 2,
+   "identity": 3
+  },
+  "wrong_by_1_or_more": 100,
+  "wrong_by_1_or_more_with_a_flag": 85,
+  "other_parts_with_a_flag": "66 of 100",
+  "how": "Same as grader_fresh_D13, but every page (and half page) the reader sees also comes with DeepSeek-OCR's text of the same image as a hint, and the reader is told to trust the image where they disagree.",
+  "seconds": 10135.4,
+  "pages": 59
  }
 }

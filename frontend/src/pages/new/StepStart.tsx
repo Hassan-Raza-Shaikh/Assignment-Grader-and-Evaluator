@@ -6,11 +6,12 @@ import { totalMarks } from '../../components/RubricEditor'
 import { Button, Callout, Card, cx, duration, fmt, Toggle, useToast } from '../../components/ui'
 import { useApp } from '../../state'
 
-// Seconds per page measured on a 32 GB M1 Pro (experiments/results/summary/vlm_comparison/*.csv).
+// Seconds per page measured on a 32 GB M1 Pro: synthetic scripts (experiments/results/summary/vlm_comparison/*.csv)
+// at the low end, real dense handwritten scripts at the high end (8b: 108 s/page uncached, summary/real_a1, D13).
 // Used only for a rough range; pages read before come from the cache and take no time.
 function secondsPerPage(model: string): [number, number] {
   if (model.includes('30b')) return [35, 44]
-  if (model.startsWith('qwen3-vl:8b')) return [44, 53]
+  if (model.startsWith('qwen3-vl:8b')) return [45, 110]
   return [40, 110]
 }
 
