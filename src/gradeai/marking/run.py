@@ -1,7 +1,16 @@
-"""Run a whole batch: folder in, Excel workbook out. Used by both the app and scripts/mark_folder.py."""
+"""Run a whole batch: folder in, Excel workbook out. Used by both the app and scripts/mark_folder.py.
+
+A batch of 50 scripts takes hours, so it must survive failures part-way (D15):
+  * each finished student is saved to partial_results.json at once, and a resumed batch skips them;
+  * a script that cannot be opened or marked becomes a flagged, incomplete placeholder instead of stopping
+    the batch, and "Retry unread pages" (review.Run.retry_incomplete) redoes just that student;
+  * several failures in a row mean something is wrong for every script (e.g. Ollama stopped), so the batch
+    stops there and can be resumed once it is fixed.
+"""
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +31,33 @@ WORK_DIR = DATA_DIR / "marking"  # git-ignored: rendered pages, cached model rep
 
 
 CACHE_DIR = WORK_DIR / "cache"
+PARTIAL = "partial_results.json"
+STOP_AFTER_FAILURES = 3  # students failing in a row before the batch stops (a systemic problem, not one bad script)
+
+
+def failed_placeholder(sub: Submission, model: str, exc: BaseException, stage: str) -> tuple[StudentResult, Flag]:
+    """An incomplete record for a script that could not be processed. Every page counts as unread, so the
+    student is never reported as finished, and retry_incomplete knows to redo them."""
+    n = max(len(sub.pages), 1)
+    res = StudentResult(student_id=sub.student_id, source_files=[str(f) for f in sub.files], pages=len(sub.pages),
+                        page_images=[str(p) for p in sub.pages], unread_pages=list(range(1, n + 1)),
+                        questions=[], model=model)
+    flag = Flag(student_id=sub.student_id, kind="llm_error",
+                detail=f"Could not {stage} this script ({type(exc).__name__}: {exc}). The rest of the batch was "
+                       "marked. Fix or replace the file if needed, then use Retry unread pages.")
+    return res, flag
+
+
+def load_partial(out_dir: Path, rubric: Rubric, model: str) -> tuple[set[str], list[StudentResult], list[Flag]]:
+    """Students finished by an earlier, interrupted attempt at this same batch (same rubric and model)."""
+    try:
+        data = json.loads((out_dir / PARTIAL).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set(), [], []
+    if not isinstance(data, dict) or data.get("model") != model or data.get("rubric") != rubric.model_dump(mode="json"):
+        return set(), [], []  # a different rubric or model: start again rather than mix two markings
+    return (set(data.get("done", [])), [StudentResult.model_validate(r) for r in data.get("results", [])],
+            [Flag.model_validate(f) for f in data.get("flags", [])])
 
 
 def load_scorer():
@@ -65,18 +101,39 @@ def run_batch(
 
     scorer = load_scorer() if use_second_opinion else None
 
-    results: list[StudentResult] = []
-    flags: list[Flag] = []
+    # Students already finished by an earlier attempt at this batch (an interrupted or stopped job).
+    done_ids, results, flags = load_partial(out_dir, rubric, model)
+    failed: list[StudentResult] = []  # placeholders; not saved as done, so a resume tries them again
+    failed_flags: list[Flag] = []
     n = len(subs)
     grader.CACHE_STATS.update(hit=0, miss=0)
+    if done_ids:
+        report(0.0, f"Resuming: {len(done_ids)} of {n} submission(s) already marked")
 
-    # Render every file first: a damaged PDF fails here in seconds, not an hour into the batch, and the
-    # page count lets progress move per page instead of per student.
+    def save_partial() -> None:
+        write_json_atomic(out_dir / PARTIAL, {
+            "model": model, "rubric": rubric.model_dump(mode="json"), "done": sorted(done_ids),
+            "results": [r.model_dump() for r in results], "flags": [f.model_dump() for f in flags]})
+
+    # Render every file first: a damaged PDF shows up in seconds, not an hour into the batch, and the
+    # page count lets progress move per page instead of per student. A file that will not open is set
+    # aside with a flag; the others go on.
+    todo: list[Submission] = []
     for i, sub in enumerate(subs):
+        if sub.student_id in done_ids:
+            continue
         report(0.0, f"Preparing pages: {sub.student_id} ({i + 1}/{n})")
-        render_submission(sub, cache_dir / "pages")
-    total_steps = sum(len(s.pages) for s in subs) + n * len(rubric.questions)
+        try:
+            render_submission(sub, cache_dir / "pages")
+        except Exception as exc:  # noqa: BLE001 - any unreadable file is reported, not fatal
+            res, flag = failed_placeholder(sub, model, exc, "open")
+            failed.append(res)
+            failed_flags.append(flag)
+            continue
+        todo.append(sub)
+    total_steps = sum(len(s.pages) for s in todo) + len(todo) * len(rubric.questions)
     done = 0
+    in_a_row = 0
 
     def step(m: str) -> None:
         """Each page read and each question marked is one step; 95% is reached when all are done and the
@@ -85,18 +142,39 @@ def run_batch(
         done += 1
         report(min(0.95, 0.95 * done / max(total_steps, 1)), m)
 
-    for i, sub in enumerate(subs):
-        report(min(0.95, 0.95 * done / max(total_steps, 1)), f"Student {i + 1} of {n}: {sub.student_id}")
-        trs, read_flags = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
-        parts = split_by_identity(sub, trs)  # one file can hold several students
-        for part, part_trs in parts:
-            res, f = grade_transcribed(part, part_trs, rubric, model=model, cache_dir=cache_dir,
-                                       scorer=scorer, on_step=step)
-            results.append(res)
-            flags.extend(f)
-        flags.extend(reread_flags(read_flags, [r.student_id for r in results[-len(parts):]]))
-        write_json_atomic(out_dir / "partial_results.json", [r.model_dump() for r in results])
+    for i, sub in enumerate(todo):
+        report(min(0.95, 0.95 * done / max(total_steps, 1)),
+               f"Student {len(done_ids) + i + 1} of {n}: {sub.student_id}")
+        try:
+            trs, read_flags = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
+            parts = split_by_identity(sub, trs)  # one file can hold several students
+            new: list[StudentResult] = []
+            new_flags: list[Flag] = []
+            for part, part_trs in parts:
+                res, f = grade_transcribed(part, part_trs, rubric, model=model, cache_dir=cache_dir,
+                                           scorer=scorer, on_step=step)
+                new.append(res)
+                new_flags.extend(f)
+            new_flags.extend(reread_flags(read_flags, [r.student_id for r in new]))
+        except Exception as exc:  # noqa: BLE001 - one bad script must not cost the other 49 their marks
+            in_a_row += 1
+            res, flag = failed_placeholder(sub, model, exc, "mark")
+            failed.append(res)
+            failed_flags.append(flag)
+            if in_a_row >= STOP_AFTER_FAILURES:
+                save_partial()
+                raise RuntimeError(f"{in_a_row} scripts in a row could not be marked (last: {exc}). This looks like "
+                                   f"a problem for every script, e.g. the local model stopped. {len(done_ids)} "
+                                   "finished student(s) are saved; fix the cause and resume.") from exc
+            continue
+        in_a_row = 0
+        results.extend(new)
+        flags.extend(new_flags)
+        done_ids.add(sub.student_id)
+        save_partial()
 
+    results.extend(failed)
+    flags.extend(failed_flags)
     flags.extend(near_duplicate_flags(results, rubric))
     if consistency_check:
         flags.extend(review_flags(results, rubric, model=model, on_step=lambda m: report(0.97, m)))
@@ -113,6 +191,6 @@ def run_batch(
     write_json_atomic(out_dir / "results.json", {
         "meta": meta, "rubric": rubric.model_dump(), "results": [r.model_dump() for r in results],
         "flags": [f.model_dump() for f in flags]})
-    (out_dir / "partial_results.json").unlink(missing_ok=True)
+    (out_dir / PARTIAL).unlink(missing_ok=True)
     report(1.0, "Done")
     return {"xlsx": xlsx, "out_dir": out_dir, "results": results, "flags": flags, "meta": meta}

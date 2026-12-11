@@ -675,3 +675,40 @@ def test_sideways_scan_is_turned_upright_and_portrait_pages_are_left_alone():
         a = np.asarray(fixed[0].convert("L"), dtype=float)
         assert np.abs(a - np.asarray(page.convert("L"), dtype=float)).mean() < 1  # turned back, not upside down
     assert upright([page])[0] is page
+
+
+def test_draft_is_checked_against_a_typed_papers_parts_and_printed_totals(monkeypatch, tmp_path):
+    """Real A1 paper (D15): every part drafted at 5 marks though each problem prints its total, and 3(d)-(e),
+    on the next page, lost. The paper's text layer says both."""
+    from gradeai.marking import rubric as rubric_mod
+    texts = ["Cover page\n1. Show every step.\n",
+             "Problem 1. Sums\n(20 marks)\n(a) Write I.\n(b) Expand.\nProblem 3. Chain rule\n(20 marks)\n"
+             "(a) Let u.\n(b) Add.\n(c) In general.\n",
+             "(d) Now let x.\n(e) Add a second stage.\n"]
+    outline = rubric_mod.paper_outline(texts)
+    assert outline == {"1": {"total": 20.0, "parts": {"a": 1, "b": 1}},
+                       "3": {"total": 20.0, "parts": {"a": 1, "b": 1, "c": 1, "d": 2, "e": 2}}}
+    assert rubric_mod.paper_outline(["1.1 Explain.\n6.2 Derive.\n"]) == {}  # dotted papers are not checked
+
+    def q(qid, marks=5.0):
+        return Question(id=qid, text=f"part {qid}", max_marks=marks,
+                        criteria=[Criterion(id="C1", description="right", marks=marks)])
+    asked = []
+
+    def fake_ask(prompt, schema, images=None, **_kw):
+        asked.append((prompt.split("Only these items are wanted from this page: ")[1].split(" ")[0], images))
+        label = asked[-1][0]
+        return Rubric(questions=[q("3d", 20.0) if label == "3(d)" else q("3e")])  # alone, it takes the whole 20
+    monkeypatch.setattr(rubric_mod, "ask", fake_ask)
+    pages = [tmp_path / f"p{i}.png" for i in range(3)]
+    draft = Rubric(questions=[q("1a"), q("1b"), q("3a"), q("3b"), q("3c")])
+    out = rubric_mod.match_paper(draft, outline, pages, "", "m")
+    assert [x.id for x in out.questions] == ["1a", "1b", "3a", "3b", "3c", "3d", "3e"]
+    assert [a[0] for a in asked] == ["3(d)", "3(e)"] and asked[0][1] == [pages[1], pages[2]]
+    assert sum(x.max_marks for x in out.questions if x.id.startswith("1")) == 20  # was 10
+    assert sum(x.max_marks for x in out.questions if x.id.startswith("3")) == 20  # was 25 with 3(d)-(e)
+    assert {x.id: x.max_marks for x in out.questions if x.id.startswith("3")} == {
+        "3a": 4, "3b": 4, "3c": 4, "3d": 4, "3e": 4}  # the recovered 3(d) does not keep its 20
+    assert "Problem 1 prints 20" in out.notes and "3(d) was missed" in out.notes
+    fixed = rubric_mod._fix_marks(out)
+    assert all(abs(sum(c.marks for c in x.criteria) - x.max_marks) < 1e-6 for x in fixed.questions)

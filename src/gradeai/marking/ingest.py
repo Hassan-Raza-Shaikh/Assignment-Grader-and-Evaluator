@@ -170,6 +170,19 @@ def render_file(path: Path, out_dir: Path) -> list[Path]:
     return [out]
 
 
+def pdf_page_texts(path: Path, n_pages: int) -> list[str]:
+    """The text layer of each page of a typed PDF ("" for photos, scans and unreadable files), one string per
+    rendered page so the two lists stay aligned."""
+    texts: list[str] = []
+    if path.suffix.lower() in PDF_EXT:
+        try:
+            with pymupdf.open(path) as doc:
+                texts = [page.get_text() for page in doc]
+        except Exception:  # noqa: BLE001 - the text is only a check; the images are what is read
+            texts = []
+    return (texts + [""] * n_pages)[:n_pages]
+
+
 def render_submission(sub: Submission, cache_dir: Path) -> Submission:
     sub.pages = [p for f in sub.files for p in render_file(f, cache_dir / sub.student_id)]
     return sub

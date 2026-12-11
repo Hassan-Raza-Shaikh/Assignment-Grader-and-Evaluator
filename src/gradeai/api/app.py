@@ -30,8 +30,8 @@ from pydantic import BaseModel, Field
 from gradeai.api.jobs import Job, JobBusy, JobManager
 from gradeai.marking import run as run_module
 from gradeai.marking.feedback import write_student_pdf
-from gradeai.marking.ingest import (IMAGE_EXT, PDF_EXT, find_submissions, looks_like_paper_or_key, render_file,
-                                    render_submission, save_upload, skipped_files)
+from gradeai.marking.ingest import (IMAGE_EXT, PDF_EXT, find_submissions, looks_like_paper_or_key, pdf_page_texts,
+                                    render_file, render_submission, save_upload, skipped_files)
 from gradeai.marking.llm import DEFAULT_MODEL, LLMError, list_local_models, model_note, vision_models
 from gradeai.marking.review import Run, list_runs, remove_run
 from gradeai.marking.risk import student_risk
@@ -274,17 +274,24 @@ def create_app(work_dir: Path | None = None) -> FastAPI:
         """Read the question paper (and optional answer key) with the local model and propose a rubric."""
         folder = work / "uploads" / f"{datetime.now():%Y%m%d-%H%M%S}_rubric"
 
+        texts: dict[str, list[str]] = {"paper": [], "key": []}
+
         def pages(files: list[UploadFile], sub: str) -> list[Path]:
             saved = [p for f in files for p in save_upload(f.filename or "file", f.file.read(), folder / sub)]
             usable = [p for p in saved if p.suffix.lower() in PDF_EXT | IMAGE_EXT]
-            return [pg for p in usable for pg in render_file(p, pages_dir / f"_{sub}")]
+            out = []
+            for p in usable:
+                rendered = render_file(p, pages_dir / f"_{sub}")
+                out += rendered
+                texts[sub] += pdf_page_texts(p, len(rendered))  # a typed paper's own text, to check the draft
+            return out
 
         paper_pages, key_pages = pages(paper, "paper"), pages(key, "key")
         if not paper_pages:
             raise HTTPException(422, "Upload the question paper as a PDF or photos.")
         try:
             run_module.check_model(model)
-            rubric = draft_rubric(paper_pages, key_pages, instructions, model=model)
+            rubric = draft_rubric(paper_pages, key_pages, instructions, model=model, page_texts=texts["paper"])
         except LLMError as exc:
             raise HTTPException(502, str(exc)) from None
         return {"rubric": rubric.model_dump(), "problems": rubric_problems(rubric)}

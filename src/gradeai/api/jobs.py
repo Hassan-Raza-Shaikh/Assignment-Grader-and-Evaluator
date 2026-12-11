@@ -27,8 +27,9 @@ ACTIVE = ("queued", "running")
 LOG_LINES = 200  # keep the last lines of progress messages for the progress screen
 
 
-class JobCancelled(Exception):
-    """Raised inside the job's own thread when the instructor presses Stop."""
+class JobCancelled(BaseException):
+    """Raised inside the job's own thread when the instructor presses Stop. A BaseException, so the
+    batch's per-student `except Exception` (one bad script must not stop the rest) never swallows Stop."""
 
 
 class JobBusy(RuntimeError):

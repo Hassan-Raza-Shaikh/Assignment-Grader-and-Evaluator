@@ -507,3 +507,51 @@ from the optional Part 9 filed under 4.1; and the marker crediting work that is 
 can file a neighbour's text under the wrong part, so everything they add is flagged for the instructor to check. The
 held-out figure (item 2) is the one to quote for unseen scripts. The tuned rows show what the fixes recover on the
 scripts they were developed on.
+
+## D15: A long batch survives failures part-way
+
+**What.** A batch of 50 scripts runs for hours, and before this one failure could cost all of it.
+1. **One bad script no longer stops the batch.** A script that cannot be opened (damaged PDF) or marked
+   (an unexpected error) becomes an incomplete placeholder: every page counts as unread, so it is never
+   reported as finished, and it is flagged with the error. The other scripts are marked. Before, the job
+   failed, no results were shown, and resuming hit the same script again.
+2. **Resume skips finished students.** Each finished student is saved to `partial_results.json` (with the
+   rubric and model). A resumed job loads them and goes on from the next student. Before, the file was
+   written but never read, so a resume replayed every student through the reply cache (fast, but it
+   depended on the cache and re-ran the scorer and re-reads). Saved progress from a different rubric or
+   model is ignored rather than mixed in.
+3. **Failures in a row stop the batch.** Three scripts failing one after another point to a problem for every
+   script (e.g. Ollama stopped), so the batch stops with finished students saved, rather than flagging the
+   rest. Failed students are not saved as done, so a resume tries them again.
+4. **Retry unread pages** (`review.Run.retry_incomplete`) now opens a script again if it never opened (so a
+   replaced file works), and one student failing there no longer stops the others.
+5. **Stop is never swallowed.** `JobCancelled` is now a `BaseException`, so the per-student `except Exception`
+   cannot catch it.
+6. **Bug found on the way:** `retry_incomplete` called `reread_flags` without importing it (D14), so Retry
+   unread pages would have crashed on first use. No test covered it; `tests/test_batch_resume.py` now does.
+
+7. **Rubric drafts are checked against a typed paper's own text** (`rubric.paper_outline`, `match_paper`). Found in
+   the browser check: on the real A1 paper the draft gave every part 5 marks (115 in all) although each problem
+   prints its total (20+20+20+25+15 = 100), and lost 3(d)-(e), which continue on the next page. When the PDF has
+   a text layer with "Problem N" headings, missing lettered parts are asked for one at a time from the page they
+   are on (and the problem's first page), and each problem's part marks are scaled to its printed total, in half
+   marks, with a note. A part recovered alone tends to come back with the whole problem's marks (3(d) at 20), so
+   it starts at its siblings' average. Same paper after the fix: 25 parts, 100 marks, 3(d)-(e) recovered from
+   page 4 (that run predates the siblings' average; the test covers it). Photos and papers numbered 1.1, 6.2
+   (A2) give no outline and are drafted as before.
+
+**Browser check (2026-12-11, built-in browser, real A1 files).** Drafted from the uploaded paper; approved the
+draft; chose a saved rubric; uploaded 3 scripts (found as 3 students, 27 pages); started marking; pressed Stop
+after student 1 was saved; Resume logged "Resuming: 1 of 3 submission(s) already marked" and began at student 2;
+the batch finished complete (3 of 3). In review: a mark change with a reason updated the total and the change
+log; the Excel (Marks, Deductions, Answers, Flags, Rubric) and the feedback zip downloaded, with the change in
+the Marks sheet; the change was then reverted. Not exercised in the browser: Retry unread pages (no student was
+incomplete; covered by a test) and the native file picker (the pane has none; files were set on the page's own
+upload fields).
+
+**Why / requirement.** Prototype (spec §20, 10 marks): an app an instructor can run on a whole class. Robustness
+(§13): the app must fail visibly per script, not silently or all at once.
+
+**Trade-off.** A placeholder student shows up in the export with no marks; the flag and the incomplete state say
+why. The three-in-a-row rule could stop a batch that only had three bad files in a row; it can be resumed
+straight away.

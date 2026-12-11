@@ -84,18 +84,30 @@ def draft_rubric(
     key_pages: list[Path] | None = None,
     instructions: str = "",
     model: str = DEFAULT_MODEL,
+    page_texts: list[str] | None = None,
 ) -> Rubric:
-    """Ask the VLM to read the question paper (and answer key) images and propose a rubric."""
-    key_pages = key_pages or []
-    prompt = DRAFT_PROMPT.format(
-        key_clause=" followed by the answer key / marking guide" if key_pages else "",
-        extra=f"\nInstructor's instructions: {instructions}" if instructions else "",
-    )
+    """Ask the VLM to read the question paper (and answer key) images and propose a rubric.
+
+    `page_texts` is the paper's own text layer, one string per page of `paper_pages` ("" for photos). When
+    it shows numbered problems, the draft is checked against it (`match_paper`)."""
+    rubric = _draft(paper_pages, key_pages or [], instructions, model)
+    outline = paper_outline(page_texts or [])
+    if outline:
+        rubric = match_paper(rubric, outline, list(paper_pages), instructions, model)
+    return _fix_marks(rubric)
+
+
+def _prompt(key: bool, instructions: str) -> str:
+    return DRAFT_PROMPT.format(key_clause=" followed by the answer key / marking guide" if key else "",
+                               extra=f"\nInstructor's instructions: {instructions}" if instructions else "")
+
+
+def _draft(paper_pages: list[Path], key_pages: list[Path], instructions: str, model: str) -> Rubric:
+    prompt = _prompt(bool(key_pages), instructions)
     pages = list(paper_pages) + list(key_pages)
     if len(pages) <= 4:
         # One entry per sub-part makes long replies (25 parts on the real AI341 paper, D13), so allow room.
-        return _fix_marks(ask(prompt, Rubric, model=model, images=pages, system=SYSTEM, max_tokens=14000,
-                              num_ctx=32768))
+        return ask(prompt, Rubric, model=model, images=pages, system=SYSTEM, max_tokens=14000, num_ctx=32768)
     # Long papers: one page at a time, then merge (small local models handle few images per call).
     # A page dense with sub-parts needs a long reply: at the default 2048 tokens the real AI341 A2 paper lost
     # 6.2, 6.3, 8.1 and 8.2 (D14).
@@ -126,7 +138,95 @@ def draft_rubric(
     for k in [k for k in merged if k not in found_on]:  # gap items go after the nearest lower item
         before = [i for i, o in enumerate(order) if _item_number(o) and (_sort_key(o), o) < (_sort_key(k), k)]
         order.insert(before[-1] + 1 if before else len(order), k)
-    return _fix_marks(Rubric(title=title, questions=_answerable([merged[k] for k in order])))
+    return Rubric(title=title, questions=_answerable([merged[k] for k in order]))
+
+
+# ---------- checking a draft against a typed paper's own text (D15) ----------
+# On the real AI341 A1 paper (4 pages) the model gave every part 5 marks although each problem prints its
+# total ("(20 marks)"), and lost 3(d)-(e), which continue on the next page. A typed paper's text layer says
+# both without a model, so the draft is checked against it.
+
+_HEADING = re.compile(r"^\s*(?:Problem|Question|Q)\.?\s*(\d+)\b", re.I)
+_PRINTED_TOTAL = re.compile(r"\(\s*(\d+(?:\.\d+)?)\s*marks?\s*\)", re.I)
+_PART = re.compile(r"^\s*\(([a-z])\)\s")
+
+
+def paper_outline(page_texts: list[str]) -> dict[str, dict]:
+    """Problem number -> {"total": printed marks or None, "parts": {letter: page index}} from a typed paper's
+    text, e.g. {"3": {"total": 20.0, "parts": {"a": 2, ..., "e": 3}}}. Empty when no numbered problem
+    headings are found (photos, or a paper laid out some other way): then nothing is checked."""
+    out: dict[str, dict] = {}
+    current = None
+    for page, text in enumerate(page_texts):
+        for line in text.splitlines():
+            m = _HEADING.match(line)
+            if m:
+                current = out.setdefault(m.group(1), {"total": None, "parts": {}})
+            if current is None:
+                continue  # cover page and instructions
+            t = _PRINTED_TOTAL.search(line)
+            if t and current["total"] is None and not current["parts"]:
+                current["total"] = float(t.group(1))
+            p = _PART.match(line)
+            if p:
+                current["parts"].setdefault(p.group(1), page)
+    return {k: v for k, v in out.items() if v["parts"] or v["total"]}
+
+
+def _part_key(qid: str) -> tuple[str, str] | None:
+    """'3d' / '3(d)' / 'Q3 d' / '3.d' -> ('3', 'd'); None for ids without a problem number and a letter."""
+    m = re.match(r"^\D*?(\d+)\s*[.\-]?\s*\(?([a-z])\)?(?![a-z])", qid.strip(), re.I)
+    return (m.group(1), m.group(2).lower()) if m else None
+
+
+def match_paper(rubric: Rubric, outline: dict[str, dict], pages: list[Path], instructions: str,
+                model: str) -> Rubric:
+    """Add parts the paper has but the draft lost, and keep each problem's printed total."""
+    notes: list[str] = []
+    have = {_part_key(q.id): q for q in rubric.questions if _part_key(q.id)}
+    questions = list(rubric.questions)
+    recovered: set[str] = set()
+    for num, info in outline.items():
+        for letter, page in info["parts"].items():
+            if (num, letter) in have:
+                continue
+            label = f"{num}({letter})"
+            # The page the part is on, and the problem's first page for its definitions.
+            first = min(info["parts"].values())
+            imgs = [pages[i] for i in dict.fromkeys([first, page]) if i < len(pages)]
+            reply = ask(_prompt(False, instructions) + "\nThese pages are from a longer paper." + _gap_request([label]),
+                        Rubric, model=model, images=imgs, system=SYSTEM, max_tokens=6000, num_ctx=16384)
+            found = next((q for q in reply.questions if _part_key(q.id) == (num, letter)), None)
+            if found is None:
+                notes.append(f"The paper has {label} (page {page + 1}) but no entry could be drafted for it: add it.")
+                continue
+            have[(num, letter)] = found
+            recovered.add(found.id)
+            later = [i for i, q in enumerate(questions)
+                     if _part_key(q.id) and (int(_part_key(q.id)[0]), _part_key(q.id)[1]) > (int(num), letter)]
+            questions.insert(later[0] if later else len(questions), found)
+            notes.append(f"{label} was missed on the first reading and drafted again from page {page + 1}.")
+    for num, info in outline.items():
+        parts = [q for q in questions if _part_key(q.id) and _part_key(q.id)[0] == num]
+        # Asked for on its own, a part cannot see its siblings and tends to get the whole problem's marks
+        # (3(d) came back at 20 of 20 on the real A1 paper), so it starts at the average of the others.
+        others = [q.max_marks for q in parts if q.id not in recovered and q.max_marks > 0]
+        for q in parts:
+            if q.id in recovered and others:
+                q.max_marks = round(sum(others) / len(others) * 2) / 2
+        drafted = round(sum(q.max_marks for q in parts), 2)
+        total = info["total"]
+        if not total or not parts or drafted <= 0 or abs(drafted - total) < 1e-6:
+            continue
+        for q in parts:  # keep the model's proportions, in half marks
+            q.max_marks = max(0.5, round(q.max_marks * total / drafted * 2) / 2)
+        biggest = max(parts, key=lambda q: q.max_marks)
+        biggest.max_marks = round(biggest.max_marks + total - sum(q.max_marks for q in parts), 2)
+        notes.append(f"Problem {num} prints {total:g} marks; its parts' marks were scaled from {drafted:g} to "
+                     f"match. Check how they are divided.")
+    note = " ".join(notes)
+    return rubric.model_copy(update={"questions": questions,
+                                     "notes": (rubric.notes + (" " if rubric.notes else "") + note).strip()})
 
 
 def _gap_request(wanted: list[str]) -> str:

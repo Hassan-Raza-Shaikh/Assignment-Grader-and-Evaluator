@@ -11,9 +11,9 @@ from typing import Callable
 from gradeai.marking.export import write_workbook
 from gradeai.marking.feedback import write_feedback_zip
 from gradeai.marking.grader import (WHOLE_PROBLEM_NOTE, _problem_and_part, grade_answer, grade_transcribed,
-                                    mark_flags, transcribe_submission)
-from gradeai.marking.ingest import Submission
-from gradeai.marking.run import CACHE_DIR, WORK_DIR, check_model, load_scorer
+                                    mark_flags, reread_flags, transcribe_submission)
+from gradeai.marking.ingest import Submission, render_submission
+from gradeai.marking.run import CACHE_DIR, WORK_DIR, check_model, failed_placeholder, load_scorer
 from gradeai.marking.schemas import Flag, Rubric, StudentResult
 from gradeai.utils.atomic import write_json_atomic
 
@@ -99,12 +99,17 @@ class Run:
             if old.complete:
                 continue
             pages = [Path(p) for p in old.page_images if Path(p).exists()]
-            if not pages:
-                continue
             sub = Submission(old.student_id, [Path(f) for f in old.source_files], pages=pages)
-            trs, read_flags = transcribe_submission(sub, self.rubric, model=model, cache_dir=CACHE_DIR, on_step=progress)
-            new, flags = grade_transcribed(sub, trs, self.rubric, model=model, cache_dir=CACHE_DIR,
-                                           scorer=scorer, on_step=progress)
+            try:
+                if not pages:  # the file never opened (or its pages were deleted): open it again
+                    render_submission(sub, CACHE_DIR / "pages")
+                trs, read_flags = transcribe_submission(sub, self.rubric, model=model, cache_dir=CACHE_DIR,
+                                                        on_step=progress)
+                new, flags = grade_transcribed(sub, trs, self.rubric, model=model, cache_dir=CACHE_DIR,
+                                               scorer=scorer, on_step=progress)
+            except Exception as exc:  # noqa: BLE001 - keep going with the other incomplete students
+                new, flag = failed_placeholder(sub, model, exc, "open" if not sub.pages else "mark")
+                flags, read_flags = [flag], []
             flags += reread_flags(read_flags, [new.student_id])
             # Keep the split note (it came from the file, not from reading) and replace everything else.
             keep = [f for f in self.flags if f.student_id == old.student_id and f.kind == "identity" and "held" in f.detail]
