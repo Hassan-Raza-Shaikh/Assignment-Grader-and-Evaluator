@@ -1,0 +1,82 @@
+{
+ "students": 10,
+ "students_not_found": 0,
+ "students_split": 0,
+ "results_without_instructor_marks": 0,
+ "parts": 280,
+ "mae": 0.222,
+ "exact": 0.771,
+ "within_half": 0.918,
+ "mean_total_error": -1.12,
+ "total_mae": 2.17,
+ "answers_missing": 5,
+ "wrong_by_1_or_more": 22,
+ "risk_levels": {
+  "none": {
+   "parts": 128,
+   "wrong": 0
+  },
+  "low": {
+   "parts": 66,
+   "wrong": 7
+  },
+  "medium": {
+   "parts": 65,
+   "wrong": 10
+  },
+  "high": {
+   "parts": 21,
+   "wrong": 5
+  }
+ },
+ "wrong_in_high_or_medium": "15 of 22",
+ "totals_vs_instructor": {
+  "S1": [
+   86.0,
+   88.5
+  ],
+  "S2": [
+   100.0,
+   99.5
+  ],
+  "S3": [
+   98.5,
+   97.5
+  ],
+  "S4": [
+   96.5,
+   99.0
+  ],
+  "S5": [
+   96.0,
+   97.25
+  ],
+  "S6": [
+   97.0,
+   98.75
+  ],
+  "S7": [
+   93.0,
+   92.5
+  ],
+  "S8": [
+   97.0,
+   93.75
+  ],
+  "S9": [
+   76.0,
+   81.0
+  ],
+  "S10": [
+   87.0,
+   90.5
+  ]
+ },
+ "run": {
+  "model": "qwen3-vl:8b-instruct",
+  "seconds": 1797.5,
+  "pages": 137,
+  "new_replies": 9,
+  "cached_replies": 433
+ }
+}

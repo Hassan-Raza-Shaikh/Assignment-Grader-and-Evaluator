@@ -29,6 +29,7 @@ from gradeai.marking.schemas import (
     CriterionMark,
     Flag,
     GradedQuestion,
+    PageAnswer,
     PageTranscription,
     Question,
     QuestionGrade,
@@ -103,7 +104,23 @@ def norm_label(label: str) -> str:
     """'Q2(a).' / 'Question 2 a)' / '2a' -> '2a'. Students and models write labels many ways."""
     s = label.strip().lower()
     s = re.sub(r"^(question|ques|qn|problem|prob|q)\s*\.?\s*", "", s)
-    return re.sub(r"[\s().\[\]:\-_]", "", s)
+    s = re.sub(r"(?<!\d)\.|\.(?!\d)", "", s)  # keep the dot only inside a dotted item number: '1.2 (a)' -> '1.2a'
+    return re.sub(r"[\s()\[\]:;,\-_]", "", s)
+
+
+_NUM = r"\d+(?:\.\d+)?"  # a problem number: '2', or a dotted item '1.2' (AI341 Assignment 2 numbers parts 1.1, 1.2(a)...)
+
+
+def _num_key(number: str) -> tuple[int, ...]:
+    """'4' -> (4,), '1.2' -> (1, 2): so problem numbers compare in paper order."""
+    return tuple(int(x) for x in number.split("."))
+
+
+def dotted_items(rubric: Rubric) -> frozenset[str]:
+    """Dotted item numbers used by the rubric ('1.2', '4.3'), empty for papers numbered 1, 2a, ... Only lines
+    that start with one of these count as a new item in `split_labelled`, so a value such as '0.49' or a
+    rubric without dotted ids is never cut."""
+    return frozenset(n for n in (_problem_and_part(q.id)[0] for q in rubric.questions) if "." in n)
 
 
 def match_question(label: str, rubric: Rubric, context: str = "") -> str | None:
@@ -120,9 +137,30 @@ def match_question(label: str, rubric: Rubric, context: str = "") -> str | None:
     ids = {norm_label(q.id): q.id for q in rubric.questions}
     if target in ids:
         return ids[target]
-    problem = re.match(r"\d+", norm_label(context or ""))
+    point = re.fullmatch(r"\s*(?:q\.?\s*)?(\d+\.\d+)\s+\(?(?:\d{1,2}|[ivx]{1,4})\s*[.)]?\s*", label, re.I)
+    if point and point.group(1) in ids:  # '4.2 2.': the second numbered point of 4.2, not item '4.22' (real A2, D14)
+        return ids[point.group(1)]
+    number, part = _problem_and_part(target)
+    if re.fullmatch(r"\d{2,3}[a-z]*", target) and any("." in i for i in ids):
+        # '1-3' or a dropped dot ('13') on a paper numbered 1.1, 1.2, ...: accept only one reading
+        digits = re.match(r"\d+", target).group(0)
+        dotted = {digits[:i] + "." + digits[i:] for i in range(1, len(digits))}
+        found = [d for d in dotted if d + target[len(digits):] in ids or d in ids]
+        if len(found) == 1:
+            number = found[0]
+            target = number + target[len(digits):]
+            if target in ids:
+                return ids[target]
+    part = _problem_and_part(target)[1] or part
+    if part and number in ids:  # '1.2(a)' when the rubric marks 1.2 as a whole: its sub-parts are criteria
+        return ids[number]
+    problem = re.match(_NUM, norm_label(context or ""))
     if problem and re.fullmatch(r"[a-z]{1,4}", target):
-        return ids.get(problem.group(0) + target)
+        return ids.get(problem.group(0) + target) or ids.get(problem.group(0)) if "." in problem.group(0) \
+            else ids.get(problem.group(0) + target)
+    if problem and part and "." not in number and problem.group(0).split(".")[0] == number and "." in problem.group(0):
+        # '6b' while in item 6.1 (a 'Problem 6' heading gave the bare 'b)' its number): a part of 6.1 (real A2, D14)
+        return ids.get(problem.group(0) + part) or ids.get(problem.group(0))
     return None
 
 
@@ -130,24 +168,42 @@ def problem_heading(label: str, rubric: Rubric) -> str:
     """'Problem 2:-' / 'Q2' -> '2' when the rubric has parts 2a, 2b... but no plain '2'; else ''."""
     target = norm_label(label)
     ids = [norm_label(q.id) for q in rubric.questions]
-    if target.isdigit() and target not in ids and any(i.startswith(target) for i in ids):
+    if re.fullmatch(_NUM, target) and target not in ids and any(i.startswith(target) for i in ids):
         return target
     return ""
 
 
 _HEADING_LINE = re.compile(r"^\s*(?:problem|prob|question|q)\s*\.?\s*\d+\b.*$", re.I | re.M)
 _PART_LINE = re.compile(r"^\s*\(?([a-h]|iv|v|i{1,3})\s*\)", re.I | re.M)
+# '1.2', 'Q2.3;', '4.3 (c)', '1.2a' at the start of a line; group 2 is a part letter written with it.
+_ITEM_LINE = re.compile(r"^[ \t]*(?:q[ \t]*\.?[ \t]*)?[\[(]?(\d+\.\d+)(?![\d.])[\])]?[ \t]*"
+                        r"(?:\(?([a-h])\)|([a-h])(?![a-z]))?", re.I | re.M)
+
+
+def _item_lines(text: str, items: frozenset[str]) -> dict[int, tuple[str, str, int]]:
+    """Line starts that begin a rubric item ('5.1', 'Q4.3(b)', '[1.3]' on its own line, real A2, D14):
+    start -> (item number, part letter, length of the number and its brackets). A calculation such as
+    '2.1 = ...' is not an item line. The part label ('(a)') stays in the text, so the marker sees it."""
+    out = {}
+    for m in _ITEM_LINE.finditer(text) if items else ():
+        if m.group(1) in items and not re.match(r"\s*[=+*/×^<>]", text[m.end():]):
+            end = m.end(1) + (1 if text[m.end(1):m.end(1) + 1] in ("]", ")") else 0)
+            out[m.start()] = (m.group(1), (m.group(2) or m.group(3) or "").lower(), end - m.start())
+    return out
 
 
 CONTINUED = "(continued)"  # label for text that carries on the question before it
+# A label that is only a list marker ('②', '•', '-'): the student numbered points or table rows inside an answer
+# (7.4's rows were labelled ②③④ on a real A2 script and dropped, D14), so the text carries on that answer.
+ENUMERATOR = re.compile(r"^\s*[\u2460-\u2473\u2776-\u277f\u2780-\u2793•·*\-–]+\s*$")
 
 
 def _problem_and_part(qid: str) -> tuple[str, str]:
-    m = re.fullmatch(r"(\d+)([a-z]*)", norm_label(qid))
+    m = re.fullmatch(rf"({_NUM})([a-z]*)", norm_label(qid))
     return (m.group(1), m.group(2)) if m else ("", "")
 
 
-def split_labelled(label: str, text: str) -> list[tuple[str, str]]:
+def split_labelled(label: str, text: str, items: frozenset[str] = frozenset()) -> list[tuple[str, str]]:
     """Split one transcribed answer where the text itself starts a new labelled part.
 
     The model often puts a whole page under one label: the end of 1e, then 'Problem 2:-', 'a) ...',
@@ -161,13 +217,26 @@ def split_labelled(label: str, text: str) -> list[tuple[str, str]]:
       'Problem 3: a) ...'), it carries on the previous question: CONTINUED;
     - if only the part line comes later (label '4a' on '<problem 4 setup> a) ...'), it may be a
       continuation or the new problem's setup, which `assign_answer` decides from the context:
-      CONTINUED + ' ' + label."""
+      CONTINUED + ' ' + label.
+
+    `items` (from `dotted_items`): for papers numbered 1.1, 1.2, ... a line that starts with one of these
+    numbers (and is not a calculation such as '2.1 = ...') also begins a new piece, labelled with it."""
     number, part = _problem_and_part(label)
     lead = _PART_LINE.match(text)
     if part and lead and re.fullmatch(r"[a-h]", lead.group(1).lower()) and lead.group(1).lower() != part:
         # The student's own label wins: '3d' on 'c) ... d) ...' is 3c then 3d (real batch, D12).
         label, part = number + lead.group(1).lower(), lead.group(1).lower()
-    cuts = sorted({m.start() for m in _HEADING_LINE.finditer(text)} | {m.start() for m in _PART_LINE.finditer(text)})
+    item_at = _item_lines(text, items)
+    first = min(item_at, default=None)
+    if first is not None and not text[:first].strip():
+        # The text starts with the student's own item number: it wins over the model's label ('Part 5: ...'
+        # on '5.1: 2, 4, 9 ...', or top-of-page text '5.3: MSE is ...' read as a continuation; real A2, D14).
+        num, sub, length = item_at.pop(first)
+        label, text = num + sub, re.sub(r"^[ \t]*:[ \t]*", "", text[first + length:])
+        number, part = _problem_and_part(label)
+        item_at = _item_lines(text, items)
+    cuts = sorted({m.start() for m in _HEADING_LINE.finditer(text)} | {m.start() for m in _PART_LINE.finditer(text)}
+                  | set(item_at))
     cuts = [c for c in cuts if text[:c].strip()]  # a label at the very start belongs to the given label
     if not cuts:
         return [(label, text)]
@@ -176,7 +245,11 @@ def split_labelled(label: str, text: str) -> list[tuple[str, str]]:
     for a, b in zip(cuts, cuts[1:] + [len(text)]):
         chunk = text[a:b]
         head = _HEADING_LINE.match(chunk)
-        if head:
+        if a in item_at:
+            num, sub, length = item_at[a]
+            pieces.append((num + sub, chunk[length:]))
+            current = num
+        elif head:
             pieces.append((head.group(0).strip(), chunk[len(head.group(0)):]))
             current = re.search(r"\d+", head.group(0)).group(0)
         else:
@@ -184,6 +257,9 @@ def split_labelled(label: str, text: str) -> list[tuple[str, str]]:
             pieces.append((current + bare if current else bare + ")", chunk))
     later = [_problem_and_part(lab) for lab, _ in pieces[1:]]
     if part and (number, "") in later:
+        pieces[0] = (CONTINUED, pieces[0][1])
+    elif items and not part and number in items and (number, "") in later:
+        # label '5.2' on '<end of 5.1> 5.2) ...': the student's own '5.2)' line starts 5.2 (real A2, D14)
         pieces[0] = (CONTINUED, pieces[0][1])
     elif part and (number, part) in later:
         pieces[0] = (f"{CONTINUED} {label}", pieces[0][1])
@@ -212,7 +288,7 @@ def assign_answer(label: str, text: str, rubric: Rubric, context: str) -> tuple[
     qid = match_question(label, rubric, context)
     if qid:
         (q_num, q_part), (c_num, _) = _problem_and_part(qid), _problem_and_part(context)
-        if q_num and c_num and int(q_num) < int(c_num):
+        if q_num and c_num and _num_key(q_num) < _num_key(c_num):
             qid = match_question(q_part, rubric, c_num) or qid
         return [qid], qid
     heading = problem_heading(label, rubric)
@@ -222,6 +298,13 @@ def assign_answer(label: str, text: str, rubric: Rubric, context: str) -> tuple[
         if qid:
             return [qid], qid
         parts = [q.id for q in rubric.questions if _problem_and_part(q.id)[0] == heading]
+        # Paper numbered 6.1, 6.2, ...: text right under 'Problem 6' with no item number is the first item's
+        # answer ('Problem 6' then '(a) ... (b) ...' then '6.2', real A2, D14); later items have numbers. An empty
+        # heading ('Q5;') still moves the context there, so the bare 'a)' lines after it reach 5.1.
+        dotted = sorted((q.id for q in rubric.questions if _problem_and_part(q.id)[0].split(".")[0] == heading
+                         and "." in q.id), key=lambda i: _num_key(_problem_and_part(i)[0]))
+        if not parts and dotted:
+            return ([dotted[0]] if text.strip() else []), dotted[0]
         return (parts if text.strip() else []), heading
     return [], context
 
@@ -385,13 +468,38 @@ def read_page(page: Path, rubric: Rubric, page_no: int, prev_qid: str,
         top = transcribe_page(top_path, rubric, f"{page_no} (top half)", prev_qid, model=model, cache_dir=cache_dir)
         prev = prev_qid
         for ans in top.answers:
-            for label, text in split_labelled(ans.question_id, ans.text):
+            for label, text in split_labelled(ans.question_id, ans.text, dotted_items(rubric)):
                 prev = assign_answer(label, text, rubric, prev)[1]
         bottom = transcribe_page(bottom_path, rubric, f"{page_no} (bottom half)", prev, model=model,
                                  cache_dir=cache_dir)
     except LLMError:
         return tr
-    return merge_halves(drop_repeated_lines(top), drop_repeated_lines(bottom))
+    top, bottom = drop_repeated_lines(top), drop_repeated_lines(bottom)
+    if copied_questions(top, rubric):
+        # The top half came back as the question list (real A2, D14: 5.1(c)-(e) were lost). The cut full-page
+        # reading holds the top of the page; add only the bottom half's lines it does not already have.
+        return merge_halves(tr, _new_lines(bottom, tr))
+    if copied_questions(bottom, rubric):
+        return tr
+    return merge_halves(top, bottom)
+
+
+def copied_questions(tr: PageTranscription, rubric: Rubric) -> bool:
+    """Most of this reading's answers are question texts copied from the prompt, not the student's work."""
+    texts = [a.text for a in tr.answers if len(a.text.strip()) >= 30]
+    copied = sum(any(echoes_question(t, q.text) for q in rubric.questions) for t in texts)
+    return copied >= 2 and copied * 2 >= len(texts)
+
+
+def _new_lines(tr: PageTranscription, seen: PageTranscription) -> PageTranscription:
+    """`tr` without the lines that already appear in `seen` (spacing and case ignored)."""
+    def key(line: str) -> str:
+        return re.sub(r"\s+", "", line.lower())
+    have = {key(l) for a in seen.answers for l in a.text.splitlines()} | {key(l) for l in seen.continuation.splitlines()}
+    def keep(text: str) -> str:
+        return "\n".join(l for l in text.splitlines() if key(l) and key(l) not in have)
+    answers = [a.model_copy(update={"text": keep(a.text)}) for a in tr.answers]
+    return tr.model_copy(update={"continuation": keep(tr.continuation), "answers": [a for a in answers if a.text]})
 
 
 def merge_halves(top: PageTranscription, bottom: PageTranscription) -> PageTranscription:
@@ -461,6 +569,21 @@ def grade_answer(question: Question, answer: str, rubric_notes: str = "",
                                max_tokens=1200))
     # Keep exactly one mark per rubric criterion, capped at its marks.
     by_id = {c.criterion_id.strip(): c for c in raw.criteria}
+    left_out = [c.id for c in question.criteria if c.id not in by_id]
+    if left_out:
+        # On the real A2 scripts 11 criteria in 7 answers came back unassessed and were scored 0 (D14), mostly
+        # long answers. Ask once more, naming every criterion; take only the ones the first reply left out.
+        retry = (prompt + "\n\nYour reply must have one entry in criteria for each of "
+                 + ", ".join(c.id for c in question.criteria) + ". Keep each reason to two or three sentences.")
+        try:
+            again = _cached(cache_dir, model, "grade", f"{PROMPT_VERSION}|{retry}", QuestionGrade,
+                            lambda: ask(retry, QuestionGrade, model=model, system=GRADE_SYSTEM, num_ctx=8192,
+                                        max_tokens=1600))
+            for c in again.criteria:
+                if c.criterion_id.strip() in left_out:
+                    by_id.setdefault(c.criterion_id.strip(), c)
+        except LLMError:
+            pass
     fixed = []
     for crit in question.criteria:
         got = by_id.get(crit.id)
@@ -496,9 +619,182 @@ def transcribe_submission(
             continue
         trs.append(tr)
         for ans in tr.answers:
-            for label, text in split_labelled(ans.question_id, ans.text):
+            for label, text in split_labelled(ans.question_id, ans.text, dotted_items(rubric)):
                 prev_qid = assign_answer(label, text, rubric, prev_qid)[1]
+    fill_gaps(sub, trs, rubric, flags, model=model, cache_dir=cache_dir, on_step=note)
+    fill_tails(sub, trs, rubric, flags, model=model, cache_dir=cache_dir, on_step=note)
     return trs, flags
+
+
+def continuation_only(tr: PageTranscription) -> str:
+    """The page's continuation without the lines the model also put under a label: some readings repeat the
+    first answer there, or the whole page (real A2, D14), which would file every answer twice."""
+    return _new_lines(PageTranscription(continuation=tr.continuation), PageTranscription(answers=tr.answers)).continuation.strip()
+
+
+def item_pieces(trs: list[PageTranscription | None], rubric: Rubric, context: str = ""):
+    """(page index, question id, text) for each piece of student text that goes to exactly one part, in page
+    order, by the same label rules as marking. Pieces that only echo the question are skipped."""
+    for i, tr in enumerate(trs):
+        if tr is None:
+            continue
+        cont = continuation_only(tr)
+        pieces = [(CONTINUED, cont)] if cont and context else []
+        for label, ans_text in pieces + [(ENUMERATOR.sub(CONTINUED, a.question_id), a.text) for a in tr.answers]:
+            for label, text in split_labelled(label, ans_text, dotted_items(rubric)):
+                targets, context = assign_answer(label, text, rubric, context)
+                if len(targets) == 1 and text.strip() and not echoes_question(text, rubric_text(rubric, targets[0])):
+                    yield i, targets[0], text
+
+
+def item_pages(trs: list[PageTranscription | None], rubric: Rubric) -> dict[str, list[int]]:
+    """Question id -> page indexes (0-based) its labelled text was read on."""
+    found: dict[str, list[int]] = {}
+    for i, qid, _text in item_pieces(trs, rubric):
+        found.setdefault(qid, []).append(i)
+    return found
+
+
+_SUB_LABEL = re.compile(r"^[ \t]*(?:q?\d+(?:\.\d+)?[ \t]*)?\(?([a-h])[).:](?![a-z])|\(([a-h])\)", re.I | re.M)
+
+
+def missing_sub_parts(question: str, answer: str) -> list[str]:
+    """The lettered sub-parts the question asks for after the last one the answer labels, e.g. ['c', 'd']
+    when the question has (a)-(d) and the answer stops after (b). Empty when the answer labels no
+    sub-parts (no evidence either way) or reaches the last one."""
+    asked = sorted(set(re.findall(r"\(([a-h])\)", question)))
+    labelled = {(a or b).lower() for a, b in _SUB_LABEL.findall(answer)}
+    if len(asked) < 2 or not labelled:
+        return []
+    return [x for x in asked if x > max(labelled)]
+
+
+def fill_tails(sub: Submission, trs: list[PageTranscription | None], rubric: Rubric, flags: list[Flag],
+               model: str = DEFAULT_MODEL, cache_dir: Path | None = None,
+               on_step: Callable[[str], None] | None = None) -> None:
+    """Re-read a page boundary when a part's answer stops before the question's last lettered sub-part.
+
+    On the real A2 scripts the reader dropped the end of a part where it crossed a page: 8.2(c)-(d) at the
+    top of the next page was skipped (the reading began at '8.3'), and 5.2(b)-(c) at the foot of a page
+    was never written out (D14). The top half of the next page is read again with the part named as the
+    one being continued. (Re-reading the bottom half of the part's own page was tried and dropped: on A2 it
+    mostly re-read text already read, in other notation, so it slipped past the duplicate check, and once
+    it filed 5.1(e) under 5.2.) Only lines not already
+    read anywhere in the script are added, only text that goes to this part is kept (40+ characters, or a
+    later sub-part's label: the re-reading often drops the '(c)'), and only when the part is the last one
+    on its page (the missing text can then only be at the boundary). Flagged."""
+    note = on_step or (lambda _m: None)
+    tried: set[tuple[int, int]] = set()
+    for q in rubric.questions:
+        pieces = list(item_pieces(trs, rubric))
+        text = "\n".join(t for _i, qid, t in pieces if qid == q.id)
+        missing = missing_sub_parts(q.text, text)
+        if not missing:
+            continue
+        last = max(i for i, qid, _t in pieces if qid == q.id)
+        if [qid for i, qid, _t in pieces if i == last][-1] != q.id:
+            continue  # another part follows on the same page: the gap is mid-page, not at a boundary
+        for page, half in ((last + 1, 0),):
+            if page >= len(trs) or trs[page] is None or (page, half) in tried:
+                continue
+            tried.add((page, half))
+            where = "top" if half == 0 else "bottom"
+            note(f"{sub.student_id}: re-reading the {where} of page {page + 1} for the end of {q.id}")
+            try:
+                part = transcribe_page(split_page(sub.pages[page])[half], rubric, f"{page + 1} ({where} half)",
+                                       q.id, model=model, cache_dir=cache_dir)
+            except LLMError:
+                continue
+            part = drop_repeated_lines(part)
+            if copied_questions(part, rubric):
+                continue
+            known = PageTranscription(answers=[PageAnswer(question_id="", text=t) for t in
+                                               [tr.continuation for tr in trs if tr] +
+                                               [a.text for tr in trs if tr for a in tr.answers]])
+            part = _new_lines(part, known)
+            keep = [t for _i, qid, t in item_pieces([part], rubric, context=q.id) if qid == q.id]
+            added = "\n".join(keep).strip()
+            if len(added) < 40 and missing_sub_parts(q.text, text + "\n" + added) == missing:
+                continue  # nothing new of any length, and nothing that reaches a later sub-part
+            if half == 0:
+                trs[page] = trs[page].model_copy(update={"continuation": (added + "\n" + trs[page].continuation).strip()})
+            else:
+                trs[page] = trs[page].model_copy(update={"answers": list(trs[page].answers) +
+                                                         [PageAnswer(question_id=q.id, text=added)]})
+            flags.append(Flag(student_id=sub.student_id, question_id=q.id, kind="unmapped_text",
+                              detail=f"Page {page + 1}: the end of {q.id} ({', '.join(f'({x})' for x in missing)}) "
+                                     f"was missed on the first reading and found by reading the {where} half of the "
+                                     "page again. Check the page."))
+            text = text + "\n" + added
+            missing = missing_sub_parts(q.text, text)
+            if not missing:
+                break
+
+
+def rubric_text(rubric: Rubric, qid: str) -> str:
+    return next((q.text for q in rubric.questions if q.id == qid), "")
+
+
+def fill_gaps(sub: Submission, trs: list[PageTranscription | None], rubric: Rubric, flags: list[Flag],
+              model: str = DEFAULT_MODEL, cache_dir: Path | None = None,
+              on_step: Callable[[str], None] | None = None) -> None:
+    """Re-read the top half of a page when a part between two answered parts was not found.
+
+    The reader sometimes skips writing at the top of a page: on the real A2 scripts '7.2' at the top of a
+    page (7.1 on the page before, 7.3 below it) and '(d) p = 3/8' were never read (D14). Half a page is a
+    short reply, so the model reads it more carefully. Only parts with an answered part on each side are
+    tried, so a student who stopped early costs no extra calls; each page is re-read at most once. Answers
+    found this way are put before the page's own answers and flagged for the instructor to check."""
+    note = on_step or (lambda _m: None)
+    found = item_pages(trs, rubric)
+    order = [q.id for q in rubric.questions]
+    tried: set[int] = set()
+    for k, qid in enumerate(order):
+        if qid in found:
+            continue
+        before = [found[q][-1] for q in order[:k] if q in found]
+        after = [found[q][0] for q in order[k + 1:] if q in found]
+        if not before or not after or after[0] in tried or trs[after[0]] is None:
+            continue
+        page = after[0]
+        tried.add(page)
+        note(f"{sub.student_id}: re-reading the top of page {page + 1} for {qid}")
+        prev = next(q for q in reversed(order[:k]) if q in found)
+        try:
+            top = transcribe_page(split_page(sub.pages[page])[0], rubric, f"{page + 1} (top half)", prev,
+                                  model=model, cache_dir=cache_dir)
+        except LLMError:
+            continue
+        top = drop_repeated_lines(top)
+        if copied_questions(top, rubric):
+            continue
+        new = item_pages([top], rubric)
+        gained = [q for q in new if q not in found]
+        if not gained:
+            continue
+        keep, context = [], prev
+        for ans in top.answers:  # only the text that went to parts not found before
+            pieces = split_labelled(ENUMERATOR.sub(CONTINUED, ans.question_id), ans.text, dotted_items(rubric))
+            for label, text in pieces:
+                targets, context = assign_answer(label, text, rubric, context)
+                if len(targets) == 1 and targets[0] in gained:
+                    keep.append(PageAnswer(question_id=targets[0], text=text, legible=ans.legible))
+        trs[page] = trs[page].model_copy(update={"answers": keep + list(trs[page].answers)})
+        for q in gained:
+            found[q] = [page]
+            flags.append(Flag(student_id=sub.student_id, question_id=q, kind="unmapped_text",
+                              detail=f"Page {page + 1}: {q} was missed on the first reading and found by reading "
+                                     "the top half of the page again. Check the page."))
+
+
+def reread_flags(read_flags: list[Flag], student_ids: list[str]) -> list[Flag]:
+    """The flags from reading that marking does not raise again: text found by re-reading part of a page
+    (fill_gaps, fill_tails). Unread pages (llm_error) are flagged again by grade_transcribed, so they are
+    left out here. They are filed under the student the file became; if one file was split into several
+    students the page cannot be tied to one of them, so they go to the first with the page number kept."""
+    if not student_ids:
+        return []
+    return [f.model_copy(update={"student_id": student_ids[0]}) for f in read_flags if f.kind != "llm_error"]
 
 
 def page_identity(tr: PageTranscription | None) -> tuple[str, str]:
@@ -597,6 +893,7 @@ def grade_transcribed(
     name = roll = ""
     last_qid = ""  # question the previous page ended on, for unlabeled text at the top of a page
     context = ""  # last question or 'Problem N' heading seen, for bare part labels like 'b)'
+    rubric_text = {q.id: q.text for q in rubric.questions}
     for i, tr in enumerate(trs, 1):
         if tr is None:
             flags.append(Flag(student_id=sub.student_id, kind="llm_error",
@@ -605,31 +902,50 @@ def grade_transcribed(
             continue
         page_name, page_roll = page_identity(tr)
         name, roll = name or page_name, roll or page_roll
-        cont = tr.continuation.strip()
-        if cont and not any(cont == a.text.strip() for a in tr.answers):  # some models also repeat it in answers
+        cont = continuation_only(tr)
+        pieces = []  # (model's label, text) in page order; the continuation carries on the previous question
+        if cont:
             if last_qid:
-                texts.setdefault(last_qid, []).append(cont)
-                pages_of.setdefault(last_qid, []).append(i)
+                context = last_qid
+                pieces.append((CONTINUED, cont))
             else:
                 flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
                                   detail=f"Page {i}: unlabeled text at the top of the first page: {cont[:150]}"))
-        for ans in tr.answers:
-            for label, text in split_labelled(ans.question_id, ans.text):
+        pieces += [(ENUMERATOR.sub(CONTINUED, a.question_id), a.text, a.legible) for a in tr.answers]
+        echoed: list[str] = []
+        unmatched: list[str] = []  # one flag per page: a page of code for an unmarked part is many pieces
+        for piece in pieces:
+            ans_label, ans_text, ans_legible = piece if len(piece) == 3 else (*piece, True)
+            for label, text in split_labelled(ans_label, ans_text, dotted_items(rubric)):
                 targets, context = assign_answer(label, text, rubric, context)
                 if not targets:
                     if text.strip():
-                        flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
-                                          detail=f"Page {i}: text not matched to a question: {text[:150]}"))
+                        unmatched.append(text.strip())
                     continue
                 if len(targets) > 1:
                     flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
                                       detail=f"Page {i}: '{label}' had no part labels, so its text was given to "
                                              f"{', '.join(targets)}; check those marks: {text[:120]}"))
+                if len(targets) == 1 and echoes_question(text, rubric_text.get(targets[0], "")):
+                    # The reader copied the question from its prompt (seen on pages holding only a printed
+                    # plot, D14): keeping it would add question text to an answer that may be real.
+                    echoed.append(targets[0])
+                    continue
                 for qid in targets:
                     texts.setdefault(qid, []).append(text.strip())
                     pages_of.setdefault(qid, []).append(i)
-                    legible[qid] = legible.get(qid, True) and ans.legible
+                    legible[qid] = legible.get(qid, True) and ans_legible
                 last_qid = targets[-1] if len(targets) == 1 else last_qid
+        if unmatched:
+            more = f" (and {len(unmatched) - 1} more pieces)" if len(unmatched) > 1 else ""
+            flags.append(Flag(student_id=sub.student_id, kind="unmapped_text",
+                              detail=f"Page {i}: text not matched to a question{more}: {unmatched[0][:150]}"))
+        if echoed:
+            flags.append(Flag(student_id=sub.student_id, question_id=echoed[0] if len(echoed) == 1 else "",
+                              kind="illegible",
+                              detail=f"Page {i}: the text read for {', '.join(echoed[:6])}"
+                                     f"{' and others' if len(echoed) > 6 else ''} was the question itself, not the "
+                                     "student's work, so it was left out. Check the page."))
 
     problem_texts = whole_problem_texts(texts, rubric)
     jobs = []  # (question, answer shown to the instructor, text sent to the marker, pages)
@@ -712,5 +1028,6 @@ def grade_submission(
     on_step: Callable[[str], None] | None = None,
 ) -> tuple[StudentResult, list[Flag]]:
     """Read and grade one submission as a single student (no splitting)."""
-    trs, _ = transcribe_submission(sub, rubric, model, cache_dir, on_step)  # unread pages are flagged below
-    return grade_transcribed(sub, trs, rubric, model, cache_dir, scorer, on_step)
+    trs, read_flags = transcribe_submission(sub, rubric, model, cache_dir, on_step)  # unread pages are flagged below
+    res, flags = grade_transcribed(sub, trs, rubric, model, cache_dir, scorer, on_step)
+    return res, flags + reread_flags(read_flags, [res.student_id])

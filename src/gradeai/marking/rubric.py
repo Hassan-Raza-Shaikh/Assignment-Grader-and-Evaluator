@@ -34,6 +34,9 @@ Produce a marking rubric:
 - criteria: 1 to 4 concrete, checkable criteria per part. Their marks must add up to max_marks.
 - model_answer: the expected answer or key points (from the answer key if given, otherwise your own best answer).
 - notes: anything the instructor should check, such as marks you divided or chose.
+Skip text the student does not answer: learning goals, submission instructions, part headings and
+introductions (their values go into the parts' text instead). Skip optional or bonus parts unless marks are
+printed for them. If the paper gives a marking table or total marks for a group of questions, follow it.
 {extra}"""
 
 TEXT_PROMPT = """Convert this marking scheme into the rubric structure. Keep every question, label, mark and
@@ -94,13 +97,85 @@ def draft_rubric(
         return _fix_marks(ask(prompt, Rubric, model=model, images=pages, system=SYSTEM, max_tokens=14000,
                               num_ctx=32768))
     # Long papers: one page at a time, then merge (small local models handle few images per call).
+    # A page dense with sub-parts needs a long reply: at the default 2048 tokens the real AI341 A2 paper lost
+    # 6.2, 6.3, 8.1 and 8.2 (D14).
     merged: dict[str, Question] = {}
-    for page in pages:
-        part = ask(prompt + "\nThis is one page of a longer paper; list only questions visible on it.",
-                   Rubric, model=model, images=[page], system=SYSTEM)
+    found_on: dict[str, int] = {}
+    title = ""
+    one_page = "\nThis is one page of a longer paper; list only questions visible on it."
+    for i, page in enumerate(pages):
+        part = ask(prompt + one_page, Rubric, model=model, images=[page], system=SYSTEM, max_tokens=6000,
+                   num_ctx=16384)
+        title = title or part.title
         for q in part.questions:
             merged.setdefault(q.id, q)
-    return _fix_marks(Rubric(questions=list(merged.values())))
+            found_on.setdefault(q.id, i)
+    # Numbered items skipped on a dense page (6.2, 6.3 between 6.1 and 6.4; 8.1, 8.2 before 8.3 on the real
+    # A2 paper, D14): ask the pages beside the gap for each missing item on its own (a short reply), take only
+    # that item, and stop at the first page that has it.
+    for item, candidates in _gap_pages(found_on).items():
+        for page_index in candidates:
+            if item in {_item_number(k) for k in merged}:
+                break
+            part = ask(prompt + one_page + _gap_request([item]), Rubric, model=model, images=[pages[page_index]],
+                       system=SYSTEM, max_tokens=6000, num_ctx=16384)
+            for q in part.questions:
+                if _item_number(q.id) == item and q.id not in merged:
+                    merged[q.id] = q
+    order = [k for k in merged if k in found_on]
+    for k in [k for k in merged if k not in found_on]:  # gap items go after the nearest lower item
+        before = [i for i, o in enumerate(order) if _item_number(o) and (_sort_key(o), o) < (_sort_key(k), k)]
+        order.insert(before[-1] + 1 if before else len(order), k)
+    return _fix_marks(Rubric(title=title, questions=_answerable([merged[k] for k in order])))
+
+
+def _gap_request(wanted: list[str]) -> str:
+    """Ask for the missing items only. A dense page's full reply runs out of room before its last items (the
+    reply is cut and the partial list kept), so asking for the whole page again loses them again (D14)."""
+    return ("\nOnly these items are wanted from this page: " + ", ".join(wanted) + " (they were missed on a "
+            "first reading). List only them, if they are on this page, and leave out every other question.")
+
+
+def _item_number(qid: str) -> str:
+    """'6.2' / '6.2(a)' / '7.1a' -> '6.2' / '6.2' / '7.1'; '' for ids that are not dotted item numbers."""
+    m = re.match(r"\s*(?:q\s*)?(\d+\.\d+)", qid, re.I)
+    return m.group(1) if m else ""
+
+
+def _sort_key(qid: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", qid)) or (10**6,)
+
+
+def _gap_pages(found_on: dict[str, int]) -> dict[str, list[int]]:
+    """Dotted item number missing from the draft -> page indexes to ask, nearest first.
+
+    An item N.k is missing when N.j for some j > k was found but N.k was not (so a paper that stops at 6.4
+    has no gap after it). The pages asked are the one holding the nearest found item before the gap (or the
+    page before the next one, for N.1) and the one holding the nearest found item after it."""
+    pages_of: dict[str, int] = {}
+    for qid, page in found_on.items():
+        num = _item_number(qid)
+        if num:
+            pages_of[num] = min(page, pages_of.get(num, page))
+    by_problem: dict[int, set[int]] = {}
+    for num in pages_of:
+        major, minor = (int(x) for x in num.split("."))
+        by_problem.setdefault(major, set()).add(minor)
+    asks: dict[str, list[int]] = {}
+    for major, minors in sorted(by_problem.items()):
+        for k in range(1, max(minors)):
+            if k in minors:
+                continue
+            lower = [m for m in minors if m < k]
+            after = pages_of[f"{major}.{min(m for m in minors if m > k)}"]
+            before = pages_of[f"{major}.{max(lower)}"] if lower else max(after - 1, 0)
+            asks[f"{major}.{k}"] = list(dict.fromkeys([before, after]))
+    return asks
+
+
+def _answerable(questions: list[Question]) -> list[Question]:
+    """Drop entries with no marks and no criteria: headings and instructions the model listed as questions."""
+    return [q for q in questions if q.max_marks > 0 or any(c.marks > 0 for c in q.criteria)]
 
 
 def rubric_from_text(scheme: str, paper_text: str = "", model: str = DEFAULT_MODEL) -> Rubric:

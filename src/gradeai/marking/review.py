@@ -102,9 +102,10 @@ class Run:
             if not pages:
                 continue
             sub = Submission(old.student_id, [Path(f) for f in old.source_files], pages=pages)
-            trs, _ = transcribe_submission(sub, self.rubric, model=model, cache_dir=CACHE_DIR, on_step=progress)
+            trs, read_flags = transcribe_submission(sub, self.rubric, model=model, cache_dir=CACHE_DIR, on_step=progress)
             new, flags = grade_transcribed(sub, trs, self.rubric, model=model, cache_dir=CACHE_DIR,
                                            scorer=scorer, on_step=progress)
+            flags += reread_flags(read_flags, [new.student_id])
             # Keep the split note (it came from the file, not from reading) and replace everything else.
             keep = [f for f in self.flags if f.student_id == old.student_id and f.kind == "identity" and "held" in f.detail]
             self.flags = [f for f in self.flags if f.student_id != old.student_id] + keep + flags

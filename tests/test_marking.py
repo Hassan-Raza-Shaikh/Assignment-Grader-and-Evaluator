@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from PIL import Image
@@ -422,3 +423,255 @@ def test_same_roll_number_under_another_label_does_not_split_a_script():
            PageTranscription(roll_number="2023999")]
     sub = Submission("s", [Path("s.pdf")], pages=[Path(f"p{i}.png") for i in range(3)])
     assert len(split_by_identity(sub, trs)) == 1
+
+
+def test_dotted_item_numbers_are_matched_and_split():
+    """AI341 Assignment 2 numbers its items 1.1, 1.2 (a), 2.3; ... (D14). Sub-part labels fall under the item
+    when the rubric marks the item as a whole, and only lines starting with a rubric item number are cut."""
+    from gradeai.marking.grader import assign_answer, dotted_items, match_question, split_labelled
+    from gradeai.marking.schemas import Criterion, Question, Rubric
+
+    r = Rubric(questions=[Question(id=i, text="t", max_marks=1, criteria=[Criterion(id="C1", description="d", marks=1)])
+                          for i in ["1.1", "1.2", "1.3", "2.1", "2.2", "4.3"]])
+    assert [match_question(lab, r, ctx) for lab, ctx in [("Q1.1", ""), ("1.2 (a)", ""), ("(b)", "1.2"), ("2.2;", ""),
+                                                         ("4.3(c)", ""), ("1-3", "")]] == ["1.1", "1.2", "1.2", "2.2", "4.3", "1.3"]
+    text = "P(1)=1/6, sum 1\n1.2\n(a) 0.7x0.7 = 0.49\n(b) 0.21\n1.3 independent: P(AB)=P(A)P(B)\n2.1 = 0.2+1.0\nQ2.2; Var = 0.49"
+    ctx, got = "", []
+    for lab, txt in split_labelled("1.1", text, dotted_items(r)):
+        qids, ctx = assign_answer(lab, txt, r, ctx)
+        got.append((qids, txt.strip()))
+    assert [q for q, t in got if t] == [["1.1"], ["1.2"], ["1.2"], ["1.3"], ["2.2"]]
+    assert "2.1 = 0.2+1.0" in got[-2][1]  # a calculation line is not a label
+    assert dotted_items(_rubric()) == frozenset()  # papers numbered 1, 2a, ... are not affected
+
+
+def test_long_paper_draft_keeps_answerable_parts_and_room_to_reply(monkeypatch, tmp_path):
+    """Per-page drafting (papers over 4 pages) must ask for long replies and drop zero-mark headings (D14)."""
+    from gradeai.marking import rubric as rub
+    from gradeai.marking.schemas import Criterion, Question, Rubric
+
+    calls = []
+    def fake_ask(prompt, schema, model=None, images=None, system="", max_tokens=2048, num_ctx=16384):
+        calls.append(max_tokens)
+        page = len(calls)
+        qs = [Question(id=f"{page}.1", text="Compute it.", max_marks=2,
+                       criteria=[Criterion(id="C1", description="right", marks=2)]),
+              Question(id=f"Part {page}", text="Heading", max_marks=0, criteria=[])]
+        return Rubric(title="Synthetic paper" if page == 2 else "", questions=qs)
+    monkeypatch.setattr(rub, "ask", fake_ask)
+    pages = [tmp_path / f"p{i}.png" for i in range(5)]
+    r = rub.draft_rubric(pages)
+    assert [q.id for q in r.questions] == ["1.1", "2.1", "3.1", "4.1", "5.1"]
+    assert r.title == "Synthetic paper"
+    assert min(calls) >= 6000 and not r.approved
+
+
+def test_long_paper_draft_asks_again_for_numbered_items_it_skipped(monkeypatch, tmp_path):
+    """D14: the per-page draft of the real A2 paper had 6.1 and 6.4 but not 6.2 and 6.3. The pages beside the
+    gap are asked for each one on its own; only that item is taken, and the items go in number order."""
+    from gradeai.marking import rubric as rub
+    from gradeai.marking.schemas import Criterion, Question, Rubric
+
+    def q(i):
+        return Question(id=i, text=f"Part {i}", max_marks=2, criteria=[Criterion(id="C1", description="d", marks=2)])
+    first = {0: ["5.1"], 1: ["6.1"], 2: ["6.4", "6.5"], 3: ["7.1"], 4: ["7.2"]}
+    prompts = []
+    def fake_ask(prompt, schema, images=None, **kw):
+        prompts.append(prompt)
+        page = int(images[0].stem[1:])
+        if "Only these items are wanted" in prompt:
+            item = prompt.split("Only these items are wanted from this page: ")[1].split(" ")[0]
+            return Rubric(questions=[q(item), q("6.4"), q("9.9")] if page == 1 else [])
+        return Rubric(questions=[q(i) for i in first[page]])
+    monkeypatch.setattr(rub, "ask", fake_ask)
+    r = rub.draft_rubric([tmp_path / f"p{i}.png" for i in range(5)])
+    assert [x.id for x in r.questions] == ["5.1", "6.1", "6.2", "6.3", "6.4", "6.5", "7.1", "7.2"]
+    asked = [p.split("wanted from this page: ")[1][:3] for p in prompts if "wanted from this page" in p]
+    assert asked == ["6.2", "6.3"]  # one item per call; found on the page before the gap, so no second page
+    assert rub._gap_pages({"1.1": 0, "1.2": 0}) == {}  # a paper that simply ends has no gap
+
+
+def test_copied_question_on_a_later_page_is_left_out_of_a_real_answer(monkeypatch):
+    """D14: a page holding only a printed plot came back as the question texts; they must not be appended
+    to the real answers read from earlier pages."""
+    from pathlib import Path
+
+    from gradeai.marking.ingest import Submission
+
+    seen = {}
+    def fake_ask(prompt, schema, **kw):
+        seen[prompt.split("Question ")[1].split(" ")[0]] = prompt
+        return QuestionGrade(question_id="x", confidence="high", criteria=[])
+
+    monkeypatch.setattr(grader, "ask", fake_ask)
+    long_q = "Explain what a stack is and give its two basic operations with an everyday example."
+    rubric = _rubric()
+    rubric.questions[0].text = long_q
+    trs = [PageTranscription(answers=[PageAnswer(question_id="1", text="A stack is LIFO: push and pop, like plates.")]),
+           PageTranscription(answers=[PageAnswer(question_id="1", text="1: " + long_q)])]
+    sub = Submission("s", [Path("s.pdf")], pages=[Path("a.png"), Path("b.png")])
+    res, flags = grader.grade_transcribed(sub, trs, rubric)
+    assert res.questions[0].answer_text == "A stack is LIFO: push and pop, like plates."
+    assert any(f.kind == "illegible" and f.question_id == "1" and "Page 2" in f.detail for f in flags)
+    rubric.questions[1].text = "Factor the polynomial x^2 - 1 completely over the integers and check it."
+    trs[1].answers.append(PageAnswer(question_id="2", text=rubric.questions[1].text))
+    res, flags = grader.grade_transcribed(sub, trs, rubric)
+    page2 = [f for f in flags if "Page 2" in f.detail]
+    assert len(page2) == 1 and "1, 2" in page2[0].detail  # one flag per page, not one per part
+
+
+def test_own_item_number_at_start_wins_and_list_markers_continue(monkeypatch):
+    """D14 (real A2): 'Part 5: ...' label on '5.1: ...' text, top-of-page text starting '5.3: ...', and table
+    rows labelled with circled numbers must reach 5.1, 5.3 and 7.4 instead of being dropped or misfiled."""
+    from pathlib import Path
+
+    from gradeai.marking.ingest import Submission
+
+    monkeypatch.setattr(grader, "ask", lambda *a, **k: QuestionGrade(question_id="x", confidence="high", criteria=[]))
+    ids = ["5.1", "5.2", "5.3", "7.4"]
+    rubric = Rubric(approved=True, questions=[Question(id=i, text=f"Question {i}", max_marks=2,
+                                                       criteria=[Criterion(id="C1", description="d", marks=2)]) for i in ids])
+    trs = [PageTranscription(answers=[PageAnswer(question_id="Part 5: Gaussian noise", text="5.1: 2, 4, 9\n(a) L = product"),
+                                      PageAnswer(question_id="5.2", text="y ~ N(wx+b, s^2)")]),
+           PageTranscription(continuation="5.3: MSE comes from Gaussian noise",
+                             answers=[PageAnswer(question_id="7.4", text="① Gaussian | Bernoulli"),
+                                      PageAnswer(question_id="②", text="Loss name: MSE | cross-entropy")])]
+    sub = Submission("s", [Path("s.pdf")], pages=[Path("a.png"), Path("b.png")])
+    res, _ = grader.grade_transcribed(sub, trs, rubric)
+    got = {q.question_id: q.answer_text for q in res.questions}
+    assert got["5.1"].startswith("2, 4, 9") and "(a) L = product" in got["5.1"]
+    assert got["5.2"] == "y ~ N(wx+b, s^2)"
+    assert got["5.3"] == "MSE comes from Gaussian noise"
+    assert "Loss name" in got["7.4"] and "Gaussian | Bernoulli" in got["7.4"]
+    six = Rubric(approved=True, questions=[Question(id=i, text=f"Question {i}", max_marks=2, criteria=[
+        Criterion(id="C1", description="d", marks=2)]) for i in ("6.1", "6.2")])
+    trs = [PageTranscription(answers=[PageAnswer(question_id="Problem 6", text="(a) 1 bit\n(b) rare is surprising\n6.2\n(a) H = 1")])]
+    res, _ = grader.grade_transcribed(Submission("t", [Path("t.pdf")], pages=[Path("c.png")]), trs, six)
+    got = {q.question_id: q.answer_text for q in res.questions}
+    assert "1 bit" in got["6.1"] and "rare is surprising" in got["6.1"] and got["6.2"] == "(a) H = 1"
+    assert grader.match_question("4.2 2.", six) is None and grader.match_question("6.2 2.", six) == "6.2"
+    items = frozenset({"1.2", "1.3"})
+    assert grader.split_labelled("1.2", "c) 0.42\n[1.3]\nIndependent: no effect", items) == [
+        ("1.2", "c) 0.42"), ("1.3", "Independent: no effect")]
+    assert grader.split_labelled("1.2", "c) 0.42\n1.3 = not an item", items) == [("1.2", "c) 0.42\n1.3 = not an item")]
+
+
+def test_part_skipped_between_answered_parts_is_reread_from_the_top_half(monkeypatch, tmp_path):
+    """D14: '7.2' at the top of a page was never read while 7.1 and 7.3 were. Only such gaps are re-read,
+    once per page; parts after the student's last answer are not."""
+    from gradeai.marking.ingest import Submission
+
+    ids = ["7.1", "7.2", "7.3", "8.1"]
+    rubric = Rubric(approved=True, questions=[Question(id=i, text=f"Question {i} text here", max_marks=2,
+                                                       criteria=[Criterion(id="C1", description="d", marks=2)]) for i in ids])
+    pages = []
+    for i in range(2):
+        _img(tmp_path / f"p{i}.png")
+        pages.append(tmp_path / f"p{i}.png")
+    calls = []
+    def fake_page(page, rub, page_no, prev_qid, model=None, cache_dir=None):
+        calls.append(str(page_no))
+        if page_no == 1:
+            return PageTranscription(answers=[PageAnswer(question_id="7.1", text="binary CE")])
+        if page_no == 2:
+            return PageTranscription(answers=[PageAnswer(question_id="7.3", text="-log y_c")])
+        return PageTranscription(answers=[PageAnswer(question_id="7.2", text="L = prod y_k^y_k"),
+                                          PageAnswer(question_id="7.3", text="-log y_c")])
+    monkeypatch.setattr(grader, "transcribe_page", fake_page)
+    trs, flags = grader.transcribe_submission(Submission("s", pages, pages=pages), rubric)
+    assert calls == ["1", "2", "2 (top half)"]  # 8.1 comes after the last answer: no re-read for it
+    assert [a.question_id for a in trs[1].answers] == ["7.2", "7.3"]
+    assert any(f.question_id == "7.2" and "top half" in f.detail for f in flags)
+
+
+def test_end_of_a_part_lost_at_a_page_break_is_reread_from_the_next_page_top(monkeypatch, tmp_path):
+    """D14: 8.2 asks for (a)-(d); the reading of the next page began at 8.3 and (c)-(d) above it were lost.
+    The top half of that page is read again; only new text for 8.2 is kept. A part that reaches its last
+    sub-part, or labels none, costs no call."""
+    from gradeai.marking.ingest import Submission
+
+    assert grader.missing_sub_parts("(a) x (b) y (c) z (d) w", "(a) 1\n(b) 2") == ["c", "d"]
+    assert grader.missing_sub_parts("(a) x (b) y", "a) 1\nb) 2") == []
+    assert grader.missing_sub_parts("(a) x (b) y", "no labels at all") == []
+    qs = {"8.1": "Compute the loss.", "8.2": "(a) show it (b) show that (c) compute both (d) explain",
+          "8.3": "Two reasons not to use MSE."}
+    rubric = Rubric(approved=True, questions=[Question(id=i, text=t, max_marks=2,
+                                                       criteria=[Criterion(id="C1", description="d", marks=2)]) for i, t in qs.items()])
+    pages = []
+    for i in range(2):
+        _img(tmp_path / f"p{i}.png")
+        pages.append(tmp_path / f"p{i}.png")
+    calls = []
+    def fake_page(page, rub, page_no, prev_qid, model=None, cache_dir=None):
+        calls.append((str(page_no), prev_qid))
+        if page_no == 1:
+            return PageTranscription(answers=[PageAnswer(question_id="8.1", text="-ln 0.001 = 6.9"),
+                                              PageAnswer(question_id="8.2", text="(a) y_hat - 1\n(b) 2(y-1)y(1-y)")])
+        if page_no == 2:
+            return PageTranscription(answers=[PageAnswer(question_id="8.3", text="MSE assumes Gaussian noise")])
+        return PageTranscription(continuation="(c) -0.9975 and -0.005, about 200 times\n(d) MSE barely learns",
+                                 answers=[PageAnswer(question_id="8.3", text="MSE assumes Gaussian noise")])
+    monkeypatch.setattr(grader, "transcribe_page", fake_page)
+    trs, flags = grader.transcribe_submission(Submission("s", pages, pages=pages), rubric)
+    assert calls[2:] == [("2 (top half)", "8.2")]
+    assert trs[1].continuation.startswith("(c) -0.9975")
+    assert [a.question_id for a in trs[1].answers] == ["8.3"]
+    assert any(f.question_id == "8.2" and "(c), (d)" in f.detail for f in flags)
+
+
+def test_criteria_the_grader_left_out_are_asked_for_once_more(monkeypatch):
+    """D14: long answers came back with criteria missing, which scored 0. One retry names them all; only
+    the missing ones are taken from it, and a criterion still missing keeps the 'check manually' note."""
+    from gradeai.marking.schemas import CriterionMark
+
+    q = Question(id="4.1", text="(a) write L (b) fill the table (c) which p", max_marks=6,
+                 criteria=[Criterion(id="C1", description="(a)", marks=2), Criterion(id="C2", description="(b)", marks=3),
+                           Criterion(id="C3", description="(c)", marks=1)])
+    prompts = []
+    def fake_ask(prompt, schema, **k):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return QuestionGrade(question_id="4.1", confidence="high",
+                                 criteria=[CriterionMark(criterion_id="C1", awarded=2, reason="right")])
+        return QuestionGrade(question_id="4.1", confidence="high",
+                             criteria=[CriterionMark(criterion_id="C1", awarded=0, reason="changed its mind"),
+                                       CriterionMark(criterion_id="C2", awarded=3, reason="table right")])
+    monkeypatch.setattr(grader, "ask", fake_ask)
+    g = grader.grade_answer(q, "L = p^3 (1-p)^5 ...")
+    assert len(prompts) == 2 and "C1, C2, C3" in prompts[1]
+    assert [c.awarded for c in g.criteria] == [2, 3, 0]
+    assert "check manually" in g.criteria[2].reason and g.confidence == "low"
+
+
+def test_reread_flags_reach_the_instructor_and_unread_pages_are_not_flagged_twice():
+    """D14: the flags from reading were thrown away by every caller, so text added by a re-read was never
+    shown for checking. Unread pages are flagged again by marking and must not appear twice."""
+    from gradeai.marking.schemas import Flag
+
+    read = [Flag(student_id="file", question_id="8.2", kind="unmapped_text", detail="Page 18: the end of 8.2 ..."),
+            Flag(student_id="file", kind="llm_error", detail="Page 3: timeout")]
+    kept = grader.reread_flags(read, ["2024999"])
+    assert [(f.student_id, f.kind) for f in kept] == [("2024999", "unmapped_text")]
+    assert grader.reread_flags(read, []) == []
+
+
+def test_sideways_scan_is_turned_upright_and_portrait_pages_are_left_alone():
+    """D14: a real A2 script was scanned with every page turned a quarter. Synthetic 'writing': dark bars that
+    all start at the left margin and end at different lengths, as lines of handwriting do."""
+    import random
+
+    from PIL import ImageDraw
+
+    from gradeai.marking.ingest import upright
+
+    random.seed(0)
+    page = Image.new("RGB", (600, 850), "white")
+    draw = ImageDraw.Draw(page)
+    for y in range(60, 800, 40):
+        draw.rectangle([50, y, 50 + random.randint(200, 500), y + 12], fill="black")
+    for turned in (page.rotate(90, expand=True), page.rotate(270, expand=True)):
+        fixed = upright([turned, page])
+        assert fixed[0].size == page.size and fixed[1] is page
+        a = np.asarray(fixed[0].convert("L"), dtype=float)
+        assert np.abs(a - np.asarray(page.convert("L"), dtype=float)).mean() < 1  # turned back, not upside down
+    assert upright([page])[0] is page

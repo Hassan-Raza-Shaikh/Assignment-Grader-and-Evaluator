@@ -17,9 +17,10 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pillow_heif
 import pymupdf
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 pillow_heif.register_heif_opener()  # iPhone photos are .HEIC by default
 
@@ -99,27 +100,73 @@ def _fit(img: Image.Image) -> Image.Image:
     return img
 
 
+def _left_margin_score(img: Image.Image) -> float:
+    """How left-aligned the lines of writing are: (spread of line starts - spread of line ends) / width.
+    Negative when lines start at a straight left margin and end raggedly, as upright writing does."""
+    g = img.convert("L")
+    g.thumbnail((900, 900))
+    a = np.asarray(g, dtype=float)
+    ink = a < np.asarray(g.filter(ImageFilter.BoxBlur(20)), dtype=float) - 30  # dark against its surroundings
+    h, w = ink.shape
+    ink = ink[int(h * .03):int(h * .97), int(w * .03):int(w * .97)]
+    rows = ink.sum(1)
+    threshold = 0.15 * np.percentile(rows, 80)
+    starts, ends, band = [], [], []
+    for y, v in enumerate(list(rows) + [0]):
+        if v > threshold:
+            band.append(y)
+            continue
+        if len(band) >= 4:
+            cols = np.nonzero(ink[band[0]:band[-1] + 1].sum(0) > 1)[0]
+            if len(cols) > 10:
+                starts.append(cols[0])
+                ends.append(cols[-1])
+        band = []
+    if len(starts) < 4:
+        return 0.0
+    return float((np.std(starts) - np.std(ends)) / ink.shape[1])
+
+
+def upright(images: list[Image.Image]) -> list[Image.Image]:
+    """Turn sideways scans upright. One real A2 script was scanned with every page turned 90 degrees and the
+    reader lost whole parts on it (D14). Only landscape pages are considered (handwritten pages are portrait;
+    portrait pages are never turned), and one direction is chosen for all of a file's landscape pages, by
+    which quarter turn gives the straighter left margin, since one scan shares one orientation."""
+    wide = [i for i, im in enumerate(images) if im.width > 1.15 * im.height]
+    if not wide:
+        return images
+    # rotate(90) turns counter-clockwise; rotate(270) is the opposite turn and scores the mirror image
+    score = sum(_left_margin_score(images[i].rotate(90, expand=True)) for i in wide) / len(wide)
+    if abs(score) < 0.05:
+        return images  # no clear margin either way: leave the pages as they are
+    angle = 90 if score < 0 else 270
+    return [im.rotate(angle, expand=True) if i in wide else im for i, im in enumerate(images)]
+
+
 def render_file(path: Path, out_dir: Path) -> list[Path]:
     """Render one PDF or image into PNG page images inside out_dir (cached by file content)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
     if path.suffix.lower() in PDF_EXT:
-        existing = sorted(out_dir.glob(f"{digest}_p*.png"))
+        # '_u' marks renders that went through `upright`; older renders are left alone and not reused
+        existing = sorted(out_dir.glob(f"{digest}_u_p*.png"))
         if existing:
             return existing
-        pages = []
         with pymupdf.open(path) as doc:
-            for i, page in enumerate(doc):
+            images = []
+            for page in doc:
                 pix = page.get_pixmap(dpi=PDF_DPI)
-                img = _fit(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
-                out = out_dir / f"{digest}_p{i + 1:03d}.png"
-                img.save(out)
-                pages.append(out)
+                images.append(_fit(Image.frombytes("RGB", (pix.width, pix.height), pix.samples)))
+        pages = []
+        for i, img in enumerate(upright(images)):
+            out = out_dir / f"{digest}_u_p{i + 1:03d}.png"
+            img.save(out)
+            pages.append(out)
         return pages
-    out = out_dir / f"{digest}.png"
+    out = out_dir / f"{digest}_u.png"
     if not out.exists():
         with Image.open(path) as im:
-            _fit(im).save(out)
+            upright([_fit(im)])[0].save(out)
     return [out]
 
 

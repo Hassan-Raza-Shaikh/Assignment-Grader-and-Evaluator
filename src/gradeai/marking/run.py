@@ -11,7 +11,7 @@ from gradeai.marking import grader
 from gradeai.marking.consistency import near_duplicate_flags, review_flags
 from gradeai.marking.export import write_workbook
 from gradeai.marking.feedback import write_feedback_zip
-from gradeai.marking.grader import grade_transcribed, split_by_identity, transcribe_submission
+from gradeai.marking.grader import grade_transcribed, reread_flags, split_by_identity, transcribe_submission
 from gradeai.marking.ingest import Submission, find_submissions, render_submission
 from gradeai.marking.llm import DEFAULT_MODEL, LLMError, list_local_models, unload_other_models
 from gradeai.marking.schemas import Flag, Rubric, StudentResult
@@ -87,12 +87,14 @@ def run_batch(
 
     for i, sub in enumerate(subs):
         report(min(0.95, 0.95 * done / max(total_steps, 1)), f"Student {i + 1} of {n}: {sub.student_id}")
-        trs, _ = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
-        for part, part_trs in split_by_identity(sub, trs):  # one file can hold several students
+        trs, read_flags = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
+        parts = split_by_identity(sub, trs)  # one file can hold several students
+        for part, part_trs in parts:
             res, f = grade_transcribed(part, part_trs, rubric, model=model, cache_dir=cache_dir,
                                        scorer=scorer, on_step=step)
             results.append(res)
             flags.extend(f)
+        flags.extend(reread_flags(read_flags, [r.student_id for r in results[-len(parts):]]))
         write_json_atomic(out_dir / "partial_results.json", [r.model_dump() for r in results])
 
     flags.extend(near_duplicate_flags(results, rubric))

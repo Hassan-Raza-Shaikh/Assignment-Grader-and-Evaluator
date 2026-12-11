@@ -421,3 +421,89 @@ here is still on the tuning set. Numbers: `experiments/results/summary/real_a1/m
 
 **Still optimistic:** the reading prompt that was kept is the one the 6 scripts were tuned with. The held-out
 scripts are the honest test, scored with `scripts/evaluate_marking.py`.
+
+## D14: Held-out test on 10 real Assignment 2 scripts, then fixes tuned on them
+
+**Date:** 2026-12-11. **Serves:** prototype (spec §20, 10 marks), robustness and failure analysis (20 marks), and the
+evidence rules (CLAUDE.md rules 1 and 10). **Data:** 10 real AI341 Assignment 2 scripts (137 pages), processed at the
+owner's request, kept in git-ignored `data/`. Numbers: `experiments/results/summary/real_a2/` (anonymised S1..S10).
+
+**Reference marks and rubric.** There is no gradebook for this assignment. Claude wrote the rubric from the paper (no
+answer key was given; 28 parts, 100 marks, following the paper's printed group totals) and marked all 10 scripts by
+hand, blind to the app's marks (totals 81 to 99.5). The course instructor marks with Claude, which is why the owner
+chose this reference, but it is one marker's judgement, not an official grade, and the rubric is the same one the
+app marks against.
+
+**Order of work, for honesty.** Before the held-out run only one change was made: dotted part numbers (1.1, 1.2(a),
+… 8.3), which Assignment 1 did not have. It was written after looking at the paper and the first page of 2 scripts.
+The held-out run then read all 137 pages once. Every later fix came from inspecting that run's page readings on
+these same scripts, so the tuned rows below are optimistic.
+
+1. **Dotted part numbers** (`grader.dotted_items`, `_NUM`, `split_labelled`, `match_question`). Labels such as
+   '1.2 (a)', '[1.3]', '5.2)', and a dropped dot ('12' for 1.2 when 1.2 exists) map to the right part; 'Problem 6'
+   on a dotted paper means its first item.
+2. **Held-out result** (`heldout_D14`, 4 h 32 min): part MAE 0.429, 72.1% exact, 84.3% within half a mark;
+   students' totals 8.18 marks low on average (mean absolute 8.28). 14 answers were never found (31.5 of the 81.75
+   marks lost overall). Of the 43 parts off by 1 mark or more, 38 were rated high or medium risk; no part rated
+   "none" (126 parts) was wrong. The worst script (S10, 67 against 90.5) was scanned sideways.
+3. **Assembly fixes** found on the readings (each with a test; the 6 Assignment 1 scripts' answers are unchanged):
+   the student's own item number at the start of a text wins over the reader's label ('Part 5:' on '5.1: …');
+   page continuation goes through the label rules (a '5.3:' continuation was being added to 5.2); circled-number and
+   bullet labels continue the current answer (7.4's table rows ②③④ were dropped); a continuation repeating the
+   page's answers is used only for its new lines (one page filed everything twice); '4.2 2.' (second point of 4.2)
+   maps to 4.2; '6b' inside 6.1 maps to 6.1; the end of 5.1 before '5.2)' stays with 5.1.
+4. **Question-echo pieces are dropped at assembly** and flagged once per page. Pages holding only printed plots or code
+   screenshots were read as the question list; on one script those texts were appended to all 28 parts. A cut page
+   whose top half came back as the question list now keeps the full reading plus the bottom half's new lines.
+5. **Sideways scans are turned upright** (`ingest.upright`). Only landscape pages are checked. Each file is turned the
+   quarter turn whose lines have the straighter left margin (ink-band statistics, no model). On every real page
+   (A1 and A2) only S10's 9 pages were turned, all correctly; two landscape plot pages were left alone.
+6. **Gap re-read** (`grader.fill_gaps`). A part not found, with answered parts on both sides, gets the top half of
+   the page where the next found part starts read again. The reader skips writing at the top of a page.
+7. **Tail re-read** (`grader.fill_tails`). An answer that labels sub-parts but stops before the question's last
+   letter, and is the last part on its page, gets the top half of the next page read again with that part named as
+   the one continuing. New lines going to that part are kept if they are 40 or more characters, or reach a later
+   sub-part. Example: 8.2(c)-(d) at the top of a page was skipped and the reading began at '8.3'. On A2 it recovered
+   5 tails (8.2 for three students, 4.3, 6.4) at 13 half-page reads. Re-reading the bottom half of the part's own page
+   too was tried and dropped. It mostly re-read known text in other notation (y_hat against ŷ), which passed the
+   duplicate check, and once filed 5.1(e) under 5.2.
+8. **Retry for criteria the marker left out** (`grade_answer`). 11 criteria in 7 answers came back unassessed and
+   scored 0. One retry names every criterion, and only the missing ones are taken from it. It fixed 5 parts
+   (one by 4 marks) and made one worse: S7 6.4 went from 3.5, matching the reference, to 6. The net change is
+   about 5.5 marks less absolute error.
+9. **Bug: flags from reading were thrown away.** Every caller did `trs, _ = transcribe_submission(...)`. Unread pages are
+   flagged again by marking, so nothing showed before D14, but the re-read flags never reached the instructor.
+   `reread_flags` now keeps them (not the unread-page ones, to avoid duplicates). Test added.
+10. **Rejected: zero the marks for sub-parts the answer does not label.** It would have fixed one hallucinated +4 (S10
+    5.1(d),(e) credited though absent). On the tuned run it added 23 marks of absolute error, by cutting 14 correct
+    parts: students label sub-parts in ways the read text does not keep.
+
+11. **Drafting a rubric from a long paper** (`rubric.draft_rubric`, 10-page A2 paper, no key). The app's first draft had
+    39 entries totalling 166 marks against the paper's 100. It included section headings, submission instructions,
+    the optional Part 9 (40 marks) and three "why this assignment" claims (30 marks), and it was missing
+    6.2, 6.3, 8.1 and 8.2 (22 of 28 items present). Changes: the prompt says to skip text the student does
+    not answer and optional parts, and to follow printed group totals; entries with no marks are dropped; each page
+    may reply at length. That draft had 32 entries (136 marks, 24 of 28 items), still missing the same four.
+    Their pages are dense: the reply ran out before the last items and the cut reply was kept. Asking again for the
+    whole page lost them again, and asking for the missing items together found only half. So each item missing
+    from the numbering (N.k absent while a later N.j is present) is now asked for on its own, from the page before
+    the gap, then the page after. The final draft has all 28 items (39 entries, since some are split by sub-part),
+    in 25 min. It still keeps the three "why this assignment" claims (30 marks), and per-part marks often differ
+    from the paper's, so the total is 158. The instructor must still delete entries and set marks; the draft now
+    saves typing every part, not the judgement.
+
+| A2, 10 scripts | Part MAE | Exact | Within 0.5 | Mean total error | Total MAE | Missing | Off by ≥1 (high/med) |
+|---|---|---|---|---|---|---|---|
+| Held-out (item 2) | 0.429 | 72.1% | 84.3% | -8.18 | 8.28 | 14 | 43 (38) |
+| + items 3-6 (tuned) | 0.269 | 76.1% | 89.6% | -3.02 | 3.67 | 5 | 28 (21) |
+| + tail re-read, both halves | 0.254 | 76.8% | 90.4% | -2.62 | 3.38 | 5 | 26 (19) |
+| + items 7-9 as kept (app now) | 0.222 | 77.1% | 91.8% | -1.12 | 2.17 | 5 | 22 (15) |
+
+**Still not fixed (reading limits of the 8B reader):** the top of a right-hand column on two-column pages; digits
+misread inside a worked sum; a table whose digits are split across lines; an answer made mostly of a sketch; code
+from the optional Part 9 filed under 4.1; and the marker crediting work that is not in the text (S10 5.1).
+
+**Trade-off.** The re-reads add calls only where a gap or a short tail is seen (15 half pages on A2: 2 gaps, 13 tails; on A1 the gap rule would read 6 and the tail rule none). They
+can file a neighbour's text under the wrong part, so everything they add is flagged for the instructor to check. The
+held-out figure (item 2) is the one to quote for unseen scripts. The tuned rows show what the fixes recover on the
+scripts they were developed on.
