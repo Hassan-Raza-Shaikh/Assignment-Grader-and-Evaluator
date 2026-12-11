@@ -1,0 +1,25 @@
+{
+  "run_id": "ablation2_text_image_ft_seed1_20261204-081813",
+  "name": "ablation2_text_image_ft",
+  "seed": 1,
+  "git_commit": "885a332",
+  "start_time_utc": "2026-12-04T08:18:13.571492+00:00",
+  "end_time_utc": "2026-12-04T08:31:59.956215+00:00",
+  "duration_sec": 826.38,
+  "device": "mps",
+  "best_epoch": 6,
+  "best_val_qwk": 0.37925827525906397,
+  "parameters": {
+    "total_params": 24249573,
+    "trainable_params": 24249573,
+    "frozen_params": 0
+  },
+  "model_size_mb": 92.663,
+  "latency_cpu": {
+    "device": "cpu",
+    "n_runs": 50,
+    "median_ms": 124.16,
+    "p95_ms": 131.382,
+    "mean_ms": 125.283
+  }
+}

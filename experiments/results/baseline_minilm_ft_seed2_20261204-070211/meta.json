@@ -1,0 +1,25 @@
+{
+  "run_id": "baseline_minilm_ft_seed2_20261204-070211",
+  "name": "baseline_minilm_ft",
+  "seed": 2,
+  "git_commit": "885a332",
+  "start_time_utc": "2026-12-04T07:02:11.490708+00:00",
+  "end_time_utc": "2026-12-04T07:15:04.820388+00:00",
+  "duration_sec": 773.33,
+  "device": "mps",
+  "best_epoch": 8,
+  "best_val_qwk": 0.2640098330268773,
+  "parameters": {
+    "total_params": 23108229,
+    "trainable_params": 23108229,
+    "frozen_params": 0
+  },
+  "model_size_mb": 88.188,
+  "latency_cpu": {
+    "device": "cpu",
+    "n_runs": 50,
+    "median_ms": 26.9,
+    "p95_ms": 28.584,
+    "mean_ms": 26.918
+  }
+}

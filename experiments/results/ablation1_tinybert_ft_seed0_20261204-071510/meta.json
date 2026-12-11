@@ -1,0 +1,25 @@
+{
+  "run_id": "ablation1_tinybert_ft_seed0_20261204-071510",
+  "name": "ablation1_tinybert_ft",
+  "seed": 0,
+  "git_commit": "885a332",
+  "start_time_utc": "2026-12-04T07:15:10.021279+00:00",
+  "end_time_utc": "2026-12-04T07:24:36.796173+00:00",
+  "duration_sec": 566.77,
+  "device": "mps",
+  "best_epoch": 8,
+  "best_val_qwk": 0.2415055185125189,
+  "parameters": {
+    "total_params": 14671533,
+    "trainable_params": 14671533,
+    "frozen_params": 0
+  },
+  "model_size_mb": 55.995,
+  "latency_cpu": {
+    "device": "cpu",
+    "n_runs": 50,
+    "median_ms": 12.993,
+    "p95_ms": 14.106,
+    "mean_ms": 13.07
+  }
+}

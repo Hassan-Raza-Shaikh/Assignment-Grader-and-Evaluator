@@ -1,0 +1,41 @@
+data:
+  processed_path: data/processed/examples.parquet
+  split_path: data/splits/split_seed0.csv
+  group_column: question_id
+  num_levels: 5
+model:
+  text_encoder: huawei-noah/TinyBERT_General_4L_312D
+  encoding_mode: siamese
+  freeze_backbone: false
+  max_length: 160
+  use_image: false
+  visual_encoder: mobilenet_v3_small
+  fusion: concat
+  head: ordinal
+  head_hidden_dim: 256
+  dropout: 0.25
+train:
+  epochs: 10
+  batch_size: 16
+  lr: 0.001
+  weight_decay: 0.01
+  loss: cross_entropy
+  early_stopping_patience: 3
+  seeds:
+  - 0
+  - 1
+  - 2
+  backbone_lr: 2.0e-05
+eval:
+  ece_bins: 15
+  metrics:
+  - qwk
+  - mae
+  - rmse
+  - pearson
+  - macro_f1
+  - macro_recall
+  - ece
+output:
+  results_dir: experiments/results
+name: ablation1_tinybert_ft

@@ -72,6 +72,16 @@
    90.5
   ]
  },
+ "second_opinion": {
+  "parts": 275,
+  "scorer_mae": 1.137,
+  "app_mae_same_parts": 0.268,
+  "scorer_mae_as_fraction_of_max": 0.304,
+  "disagreement_flags": 76,
+  "flags_on_wrong_marks": 9,
+  "wrong_marks": 27,
+  "wrong_marks_flagged": "9 of 27"
+ },
  "run": {
   "model": "qwen3-vl:8b-instruct",
   "seconds": 7523.6,

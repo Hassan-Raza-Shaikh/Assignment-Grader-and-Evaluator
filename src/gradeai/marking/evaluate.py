@@ -6,7 +6,9 @@ Why this exists: the app's accuracy on real scripts must come from a results fil
 - per-part error (mean absolute error, exact, within half a mark) and per-student total error;
 - how many answers the app did not find (parts marked with no text of their own);
 - whether the review screen's risk levels point the instructor at the wrong marks: for each level, how many
-  parts it holds and how many of them are wrong by 1 mark or more.
+  parts it holds and how many of them are wrong by 1 mark or more;
+- the trained scorer's second opinion (CLAUDE.md rule 2): its error on the same parts, and how many of the
+  parts it disagrees on (the app's disagreement flag) are really wrong.
 
 Instructor marks come from a CSV the instructor (or a helper script) writes, in either shape:
     long:  student,part,marks          one row per student and part
@@ -85,9 +87,11 @@ def evaluate_run(results: list[StudentResult], flags: list[Flag],
             cur = best.setdefault(key, {})
             if q.question_id not in cur or (answered and not cur[q.question_id]["answered"]):
                 cur[q.question_id] = {"awarded": float(q.awarded), "answered": answered,
-                                      "risk": part_risk(kinds, q.awarded, q.max_marks, bool(q.answer_text.strip()))}
+                                      "risk": part_risk(kinds, q.awarded, q.max_marks, bool(q.answer_text.strip())),
+                                      "second": q.second_opinion, "max": float(q.max_marks)}
 
     rows, diffs = [], []
+    seconds: list[tuple[float, float, float, float]] = []  # (scorer, app, instructor, max) where the scorer ran
     totals = {}
     for key in keys:
         got = best.get(key, {})
@@ -100,7 +104,10 @@ def evaluate_run(results: list[StudentResult], flags: list[Flag],
             t_app += g["awarded"]
             t_inst += inst
             rows.append({"student": anon[key], "part": p, "awarded": g["awarded"], "instructor": inst,
-                         "error": round(d, 2), "answer_found": g["answered"], "risk": g["risk"]})
+                         "error": round(d, 2), "answer_found": g["answered"], "risk": g["risk"],
+                         "second_opinion": g.get("second")})
+            if g.get("second") is not None:
+                seconds.append((g["second"], g["awarded"], inst, g["max"]))
         totals[anon[key]] = [round(t_app, 2), round(t_inst, 2)]
 
     n = len(diffs)
@@ -127,8 +134,29 @@ def evaluate_run(results: list[StudentResult], flags: list[Flag],
         "risk_levels": by_level,
         "wrong_in_high_or_medium": f"{caught} of {n_wrong}",
         "totals_vs_instructor": totals,
+        "second_opinion": _second_opinion_summary(seconds),
     }
     return summary, rows
+
+
+def _second_opinion_summary(seconds: list[tuple[float, float, float, float]]) -> dict | None:
+    """The trained scorer against the instructor on the parts it scored, beside the app on the same parts, and
+    its disagreement flag (same rule as grader: gap > max(1, 0.3 x max marks)) as a detector of wrong marks."""
+    if not seconds:
+        return None
+    n = len(seconds)
+    flagged = [abs(s - a) > max(1.0, 0.3 * m) for s, a, _i, m in seconds]
+    wrong = [abs(a - i) >= WRONG - 1e-9 for _s, a, i, _m in seconds]
+    return {
+        "parts": n,
+        "scorer_mae": round(sum(abs(s - i) for s, _a, i, _m in seconds) / n, 3),
+        "app_mae_same_parts": round(sum(abs(a - i) for _s, a, i, _m in seconds) / n, 3),
+        "scorer_mae_as_fraction_of_max": round(sum(abs(s - i) / m for s, _a, i, m in seconds if m) / n, 3),
+        "disagreement_flags": sum(flagged),
+        "flags_on_wrong_marks": sum(f and w for f, w in zip(flagged, wrong)),
+        "wrong_marks": sum(wrong),
+        "wrong_marks_flagged": f"{sum(f and w for f, w in zip(flagged, wrong))} of {sum(wrong)}",
+    }
 
 
 def evaluate_results_file(results_json: str | Path, marks_csv: str | Path) -> tuple[dict, list[dict]]:

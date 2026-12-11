@@ -38,6 +38,19 @@ def test_errors_totals_and_risk_levels():
     assert all("2024" not in json.dumps(r) and "Ali" not in json.dumps(r) for r in rows)
 
 
+def test_second_opinion_is_scored_and_its_flag_checked_against_wrong_marks():
+    """CLAUDE.md rule 2: the trained scorer's comparison is reported. Its flag rule matches the grader's."""
+    inst = {"2024001": {"1a": 2.0, "1b": 2.0, "1c": 4.0}}
+    qs = [_q("1a", 2.0), _q("1b", 0.0), _q("1c", 4.0, max_marks=4.0)]
+    qs[0].second_opinion, qs[1].second_opinion, qs[2].second_opinion = 0.5, 1.5, 4.0  # 1a: false flag; 1b: caught
+    s, rows = evaluate_run([_res("2024001", qs)], [], inst)
+    so = s["second_opinion"]
+    assert so["parts"] == 3 and so["scorer_mae"] == round((1.5 + 0.5 + 0) / 3, 3)
+    assert so["disagreement_flags"] == 2 and so["flags_on_wrong_marks"] == 1 and so["wrong_marks_flagged"] == "1 of 1"
+    assert rows[0]["second_opinion"] == 0.5
+    assert evaluate_run([_res("2024001", [_q("1a", 2.0)])], [], {"2024001": {"1a": 2.0}})[0]["second_opinion"] is None
+
+
 def test_split_student_is_recombined_and_unknown_results_counted():
     inst = {"2024001": {"1a": 2.0, "1b": 2.0}}
     results = [_res("first half", [_q("1a", 2.0), _q("1b", 0.0, text="")], files=["2024001.pdf"]),

@@ -1,0 +1,46 @@
+{
+  "run_id": "ablation3_attention_fusion_ft_seed0_20261204-083956",
+  "split": "test",
+  "fp32": {
+    "size_mb": 94.261,
+    "latency_cpu": {
+      "device": "cpu",
+      "n_runs": 50,
+      "median_ms": 135.402,
+      "p95_ms": 139.685,
+      "mean_ms": 135.782
+    },
+    "metrics": {
+      "qwk": 0.1350799205523504,
+      "macro_f1": 0.21165717871247186,
+      "macro_recall": 0.20871414923388937,
+      "accuracy": 0.36024844720496896,
+      "mae": 0.6724880536937196,
+      "rmse": 0.9900567006422563,
+      "pearson": 0.8527090759982537,
+      "ece": 0.4077432037140272
+    }
+  },
+  "int8": {
+    "size_mb": 60.58,
+    "latency_cpu": {
+      "device": "cpu",
+      "n_runs": 50,
+      "median_ms": 146.893,
+      "p95_ms": 148.498,
+      "mean_ms": 146.966
+    },
+    "metrics": {
+      "qwk": 0.15393390760585401,
+      "macro_f1": 0.21298474923835573,
+      "macro_recall": 0.21491884704778258,
+      "accuracy": 0.34782608695652173,
+      "mae": 0.6865717630995356,
+      "rmse": 0.9991434889532833,
+      "pearson": 0.8572580083306955,
+      "ece": 0.4109614326716951
+    }
+  },
+  "size_reduction_pct": 35.73,
+  "speedup_median_x": 0.922
+}

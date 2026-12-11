@@ -1,0 +1,25 @@
+{
+  "run_id": "ablation3_attention_fusion_ft_seed1_20261204-085228",
+  "name": "ablation3_attention_fusion_ft",
+  "seed": 1,
+  "git_commit": "885a332",
+  "start_time_utc": "2026-12-04T08:52:28.700989+00:00",
+  "end_time_utc": "2026-12-04T09:01:48.296508+00:00",
+  "duration_sec": 559.6,
+  "device": "mps",
+  "best_epoch": 3,
+  "best_val_qwk": 0.36327027579977944,
+  "parameters": {
+    "total_params": 24668133,
+    "trainable_params": 24668133,
+    "frozen_params": 0
+  },
+  "model_size_mb": 94.261,
+  "latency_cpu": {
+    "device": "cpu",
+    "n_runs": 50,
+    "median_ms": 126.348,
+    "p95_ms": 132.106,
+    "mean_ms": 127.389
+  }
+}

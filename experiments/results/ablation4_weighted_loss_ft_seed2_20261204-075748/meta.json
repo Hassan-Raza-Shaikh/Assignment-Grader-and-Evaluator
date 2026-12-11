@@ -1,0 +1,25 @@
+{
+  "run_id": "ablation4_weighted_loss_ft_seed2_20261204-075748",
+  "name": "ablation4_weighted_loss_ft",
+  "seed": 2,
+  "git_commit": "885a332",
+  "start_time_utc": "2026-12-04T07:57:48.538565+00:00",
+  "end_time_utc": "2026-12-04T08:05:33.880530+00:00",
+  "duration_sec": 465.34,
+  "device": "mps",
+  "best_epoch": 3,
+  "best_val_qwk": 0.31955479316834756,
+  "parameters": {
+    "total_params": 23108229,
+    "trainable_params": 23108229,
+    "frozen_params": 0
+  },
+  "model_size_mb": 88.188,
+  "latency_cpu": {
+    "device": "cpu",
+    "n_runs": 50,
+    "median_ms": 27.238,
+    "p95_ms": 28.662,
+    "mean_ms": 27.275
+  }
+}

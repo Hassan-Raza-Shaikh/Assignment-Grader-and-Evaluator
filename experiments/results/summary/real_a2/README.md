@@ -21,6 +21,10 @@ Everything after `heldout_D14` was developed by looking at these same ten script
 optimistic: they show what the fixes recover here, not how the app will do on new scripts.
 
 - `metrics.json`: part and total error, missing answers, and how many wrong marks each risk level holds.
-- `per_part.csv`: one row per student and part (awarded, reference, error, answer found, risk).
+- `per_part.csv`: one row per student and part (awarded, reference, error, answer found, risk, trained scorer's
+  second opinion).
+- `metrics.json` → `second_opinion`: the trained scorer against the reference. Held-out run: MAE 1.086 marks a part
+  against the app's 0.334 on the same 266 parts; its disagreement flag fired on 75 parts and caught 20 of the 33
+  wrong marks (55 false alarms).
 
 Produced by `scripts/evaluate_marking.py --run <run> --marks <reference csv> --out <folder>`.

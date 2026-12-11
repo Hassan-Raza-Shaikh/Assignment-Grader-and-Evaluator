@@ -24,7 +24,13 @@ data/**
 *.bin
 *.safetensors
 *.onnx
-experiments/results/*/
+experiments/results/*/*
+# Keep each run's small record (config, seed and commit, metrics) so reported numbers can be checked from a
+# clone; weights and prediction files stay local.
+!experiments/results/*/config.yaml
+!experiments/results/*/meta.json
+!experiments/results/*/metrics*.json
+!experiments/results/*/quantization_comparison.json
 !experiments/results/summary/
 experiments/results/shifted_access_log.csv
 !experiments/results/README.md

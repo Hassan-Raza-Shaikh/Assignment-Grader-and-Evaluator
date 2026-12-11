@@ -94,7 +94,7 @@ python scripts/train.py --config configs/experiments/baseline_minilm.yaml --seed
 python scripts/serve.py                               # marking app at http://127.0.0.1:8600 (needs Ollama + a vision model)
 cd frontend && npm install && npm run build           # only after editing the React front end (D10)
 streamlit run webapp/app.py                           # older Streamlit marking screens (fallback)
-ollama pull qwen3-vl:8b                               # local vision model (others: mistral-small3.2:24b, qwen3-vl:30b)
+ollama pull qwen3-vl:8b-instruct                      # local vision model; use -instruct tags (D9)
 docker pull python:3.11-slim                          # code-question sandbox image
 ```
 
