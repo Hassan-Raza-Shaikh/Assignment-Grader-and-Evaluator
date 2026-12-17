@@ -111,11 +111,12 @@ pip freeze > requirements.lock.txt
 | Train one config | `python scripts/train.py --config configs/experiments/baseline_minilm.yaml --seed 0` |
 | Evaluate on in-distribution test | `python scripts/evaluate.py --run experiments/results/<run_id>` |
 | Shifted test (once, at the end) | `GRADEAI_ALLOW_SHIFTED=1 python scripts/evaluate.py --run <run_id> --split shifted` |
-| Marking app (local web app, needs Ollama) | `python scripts/serve.py` → opens http://127.0.0.1:8600 |
+| Marking app (local web app, needs Ollama; marks 3 students at once, `--workers 1` for one at a time) | `python scripts/serve.py` → opens http://127.0.0.1:8600 |
+| Marking app, opt-in fast mode (shorter reasons, slightly less accurate, D16) | `GRADEAI_SHORT_REASONS=1 python scripts/serve.py` |
+| Time the marking pipeline (D16) | `python scripts/speed_bench.py --folder <scripts> --rubric <rubric.json> --reference <marks.csv> --arms baseline parallel3` |
 | Rebuild the app's front end after editing `frontend/` | `cd frontend && npm install && npm run build` |
 | Older Streamlit marking screens (fallback) | `streamlit run webapp/app.py` |
 | Typed-PDF prototype (research model only) | `streamlit run app/streamlit_app.py` |
-
 | Score a marking run against instructor marks (anonymised) | `python scripts/evaluate_marking.py --run data/marking/runs/<run> --marks <csv> --out experiments/results/summary/<name>` |
 
 ## Course rules that shape the code

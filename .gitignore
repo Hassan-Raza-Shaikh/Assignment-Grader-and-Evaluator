@@ -34,6 +34,10 @@ experiments/results/*/*
 !experiments/results/summary/
 experiments/results/shifted_access_log.csv
 !experiments/results/README.md
+# D16 speed experiment: counts, seconds and summary metrics only (no student text), so the GPU notebook can clone them
+!experiments/results/speed_D16/README.md
+!experiments/results/speed_D16/replay_mac.json
+!experiments/results/speed_D16/*/
 
 # App state
 *.sqlite

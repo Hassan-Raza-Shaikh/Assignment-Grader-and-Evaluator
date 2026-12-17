@@ -79,7 +79,7 @@ def review_flags(results: list[StudentResult], rubric: Rubric, model: str = DEFA
             prompt = REVIEW_PROMPT.format(qid=q.id, max_marks=q.max_marks, qtext=q.text[:300],
                                           criteria=criteria, entries=entries)
             try:
-                rev = ask(prompt, ConsistencyReview, model=model, num_ctx=16384, max_tokens=1500)
+                rev = ask(prompt, ConsistencyReview, model=model, num_ctx=16384, max_tokens=1500, stage="moderate")
             except LLMError as exc:
                 flags.append(Flag(student_id="(all)", question_id=q.id, kind="llm_error",
                                   detail=f"Consistency check failed: {exc}"))

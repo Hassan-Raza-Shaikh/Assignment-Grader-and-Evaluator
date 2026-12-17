@@ -96,6 +96,16 @@ def test_workbook_and_near_duplicates(tmp_path):
     assert "Lost" in sheets["Deductions"].columns
 
 
+def test_workbook_drops_control_characters(tmp_path):
+    """D16: a reading with a terminal colour code made openpyxl refuse to save the whole workbook."""
+    from gradeai.marking.schemas import GradedQuestion, StudentResult
+    res = StudentResult(student_id="s1", source_files=[], pages=1, model="fake", questions=[
+        GradedQuestion(question_id="1", max_marks=4, awarded=2, answer_text="Var(X) = E[(X - E[X])^2] = \x1b[1m\x1b[0m",
+                       criteria=[CriterionMark(criterion_id="C1", awarded=2, reason="ok")])])
+    sheets = pd.read_excel(write_workbook([res], [], _rubric(), tmp_path / "m.xlsx"), sheet_name=None)
+    assert "\x1b" not in " ".join(sheets["Answers"].astype(str).to_numpy().ravel())
+
+
 def test_llm_refuses_non_local_endpoint(monkeypatch):
     monkeypatch.setattr(llm, "OLLAMA_URL", "https://api.example.com")
     with pytest.raises(llm.LLMError):
@@ -333,7 +343,7 @@ def test_cut_page_is_read_again_in_halves(tmp_path, monkeypatch):
     im.save(page)
     calls = []
 
-    def fake(path, rubric, page_no, prev_qid, model=None, cache_dir=None):
+    def fake(path, rubric, page_no, prev_qid, model=None, cache_dir=None, stage=""):
         calls.append((path.name, str(page_no), prev_qid))
         if "half" not in str(page_no):
             return PageTranscription(answers=[PageAnswer(question_id="1a", text="a) x = 1 x = 1")], notes=CUT_NOTE)
@@ -569,7 +579,7 @@ def test_part_skipped_between_answered_parts_is_reread_from_the_top_half(monkeyp
         _img(tmp_path / f"p{i}.png")
         pages.append(tmp_path / f"p{i}.png")
     calls = []
-    def fake_page(page, rub, page_no, prev_qid, model=None, cache_dir=None):
+    def fake_page(page, rub, page_no, prev_qid, model=None, cache_dir=None, stage=""):
         calls.append(str(page_no))
         if page_no == 1:
             return PageTranscription(answers=[PageAnswer(question_id="7.1", text="binary CE")])
@@ -602,7 +612,7 @@ def test_end_of_a_part_lost_at_a_page_break_is_reread_from_the_next_page_top(mon
         _img(tmp_path / f"p{i}.png")
         pages.append(tmp_path / f"p{i}.png")
     calls = []
-    def fake_page(page, rub, page_no, prev_qid, model=None, cache_dir=None):
+    def fake_page(page, rub, page_no, prev_qid, model=None, cache_dir=None, stage=""):
         calls.append((str(page_no), prev_qid))
         if page_no == 1:
             return PageTranscription(answers=[PageAnswer(question_id="8.1", text="-ln 0.001 = 6.9"),

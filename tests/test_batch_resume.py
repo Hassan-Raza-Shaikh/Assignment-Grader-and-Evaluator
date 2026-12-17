@@ -134,3 +134,22 @@ def test_retry_opens_a_script_that_never_opened_and_marks_it(tmp_path, monkeypat
     assert run.incomplete() and run.retry_incomplete() == 1
     assert f.read == ["S9"] and run.results[0].complete and run.results[0].total == 2
     assert not [x for x in run.flags if x.kind == "llm_error"]  # the old failure note is replaced
+
+
+def test_students_marked_in_parallel_give_the_same_batch_in_folder_order(tmp_path, fake, monkeypatch):
+    """D16: GRADEAI_STUDENT_WORKERS marks several students at once; a failure is still flagged per student
+    and the results come back in folder order, whatever order the threads finished in."""
+    monkeypatch.setattr(run_module, "STUDENT_WORKERS", 3)
+    f = fake(Fake(fail={"S3": KeyError("odd reply")}))
+    out = _batch(tmp_path, _subs("S1", "S2", "S3", "S4", "S5"))
+    assert sorted(f.read) == ["S1", "S2", "S3", "S4", "S5"]
+    marked = [r.student_id for r in out["results"] if r.complete]
+    assert marked == ["S1", "S2", "S4", "S5"]
+    assert any(fl.student_id == "S3" and "Could not mark" in fl.detail for fl in out["flags"])
+
+
+def test_stop_during_a_parallel_batch_still_stops(tmp_path, fake, monkeypatch):
+    monkeypatch.setattr(run_module, "STUDENT_WORKERS", 2)
+    fake(Fake(fail={"S2": JobCancelled()}))
+    with pytest.raises(JobCancelled):
+        _batch(tmp_path, _subs("S1", "S2", "S3", "S4"))

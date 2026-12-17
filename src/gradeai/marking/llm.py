@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import TypeVar
 
@@ -22,6 +23,14 @@ T = TypeVar("T", bound=BaseModel)
 OLLAMA_URL = os.environ.get("GRADEAI_OLLAMA_URL", "http://localhost:11434")
 DEFAULT_MODEL = os.environ.get("GRADEAI_VLM", "qwen3-vl:8b-instruct")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+# Set GRADEAI_TIMING_LOG to a file path to append one JSON line per model call: stage, image count, token
+# counts and Ollama's own timings. Used to find where marking time goes (DECISIONS D16). No prompt or reply
+# text is written, only counts and seconds, so the log holds no student work.
+TIMING_LOG = os.environ.get("GRADEAI_TIMING_LOG", "")
+# One context size for every call. Ollama reloads the model when a request asks for a different num_ctx, and
+# parallel requests can share a loaded model only if they agree on it (D16). Unset: each call's own size.
+FIXED_CTX = int(os.environ.get("GRADEAI_NUM_CTX", "0"))
+_NS = 1e9
 
 
 class LLMError(RuntimeError):
@@ -88,6 +97,19 @@ def unload_other_models(keep: str) -> list[str]:
         return dropped
     except requests.RequestException:
         return []  # best effort: grading still works, just maybe slower
+
+
+def _image_px(paths) -> list[list[int]]:
+    """Pixel sizes of the images in a call, for the timing log (a GPU replay needs pages of the same size)."""
+    from PIL import Image
+    out = []
+    for p in paths or []:
+        try:
+            with Image.open(p) as im:
+                out.append(list(im.size))
+        except OSError:
+            out.append([0, 0])
+    return out
 
 
 def _encode_image(path: str | Path) -> str:
@@ -169,9 +191,34 @@ def salvage(text: str, schema: type[T]) -> T | None:
     return None
 
 
+_LAST_STATS: dict = {}
+
+
+def _keep_stats(chunk: dict) -> None:
+    """Ollama's final chunk carries token counts and timings; keep them for the timing log."""
+    _LAST_STATS.clear()
+    _LAST_STATS.update({
+        "prompt_tokens": chunk.get("prompt_eval_count", 0),
+        "prompt_s": chunk.get("prompt_eval_duration", 0) / _NS,
+        "reply_tokens": chunk.get("eval_count", 0),
+        "reply_s": chunk.get("eval_duration", 0) / _NS,
+        "load_s": chunk.get("load_duration", 0) / _NS,
+    })
+
+
+def _log_timing(record: dict) -> None:
+    if not TIMING_LOG:
+        return
+    path = Path(TIMING_LOG)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
 def _chat(payload: dict, timeout: float) -> tuple[str, str, bool]:
     """Stream one reply. Returns (content, thinking, cut): `cut` is True when the reply was stopped because
     it began repeating, or ran into the token cap."""
+    _LAST_STATS.clear()
     content: list[str] = []
     thinking: list[str] = []
     with requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=timeout, stream=True) as r:
@@ -188,6 +235,7 @@ def _chat(payload: dict, timeout: float) -> tuple[str, str, bool]:
             content.append(msg.get("content", ""))
             thinking.append(msg.get("thinking", "") or "")
             if chunk.get("done"):
+                _keep_stats(chunk)
                 return "".join(content), "".join(thinking), chunk.get("done_reason") == "length"
             if i % 40 == 39:
                 text = "".join(content)
@@ -210,6 +258,7 @@ def ask(
     num_ctx: int = 16384,
     max_tokens: int = 2048,
     timeout: float = 600.0,
+    stage: str = "",
 ) -> T:
     """Send one prompt (with optional page images) and return a validated `schema` instance.
 
@@ -242,10 +291,11 @@ def ask(
             "format": strict_schema(schema),
             "stream": True,
             # max_tokens caps runaway generations (a stuck model otherwise runs until the timeout)
-            "options": {"temperature": temperature, "num_ctx": num_ctx, "num_predict": max_tokens},
+            "options": {"temperature": temperature, "num_ctx": FIXED_CTX or num_ctx, "num_predict": max_tokens},
         }
         if use_think_switch:
             payload["think"] = False  # we want the answer, not a long hidden chain of thought
+        t0 = time.time()
         try:
             try:
                 content, thinking, cut = _chat(payload, timeout)
@@ -258,7 +308,12 @@ def ask(
         except requests.RequestException as exc:
             last_err = f"Ollama error: {exc}"
             messages = list(first)
+            _log_timing({"stage": stage or schema.__name__, "attempt": attempt, "images": len(images or []),
+                         "wall_s": round(time.time() - t0, 2), "outcome": "server_error"})
             continue
+        _log_timing({"stage": stage or schema.__name__, "attempt": attempt, "images": len(images or []),
+                     "image_px": _image_px(images) if TIMING_LOG else [], "model": model,
+                     "num_ctx": FIXED_CTX or num_ctx, "wall_s": round(time.time() - t0, 2), "cut": cut, **_LAST_STATS})
         if not content.strip() and thinking:
             raise LLMError(f"Model {model!r} spent its whole reply on hidden reasoning and gave no answer. "
                            "Use a non-thinking version (e.g. qwen3-vl:8b-instruct).")

@@ -1,0 +1,100 @@
+{
+  "arm": "short",
+  "settings": {
+    "GRADEAI_SHORT_REASONS": "1"
+  },
+  "model": "qwen3-vl:8b-instruct",
+  "parallel_slots": 0,
+  "reused_page_readings": true,
+  "consistency_check": false,
+  "exit_code": 0,
+  "wall_s": 1149.6,
+  "started": "2026-12-16T22:33:37",
+  "slept_during_run": [],
+  "on_mains_at_end": true,
+  "valid": true,
+  "timing": {
+    "calls": 84,
+    "model_s": 1108.3,
+    "stages": {
+      "grade": {
+        "calls": 84,
+        "total_s": 1108.3,
+        "share": 1.0,
+        "mean_s": 13.2,
+        "mean_prompt_s": 2.1,
+        "mean_reply_s": 11.0,
+        "mean_load_s": 0.05,
+        "mean_prompt_tokens": 732,
+        "mean_reply_tokens": 250,
+        "reply_tokens_per_s": 22.8
+      }
+    }
+  },
+  "pages": 39,
+  "students": 3,
+  "accuracy": {
+    "students": 3,
+    "students_not_found": 0,
+    "students_split": 0,
+    "results_without_instructor_marks": 0,
+    "parts": 84,
+    "mae": 0.223,
+    "exact": 0.798,
+    "within_half": 0.917,
+    "mean_total_error": -2.75,
+    "total_mae": 2.75,
+    "answers_missing": 1,
+    "wrong_by_1_or_more": 7,
+    "risk_levels": {
+      "none": {
+        "parts": 44,
+        "wrong": 0
+      },
+      "low": {
+        "parts": 20,
+        "wrong": 1
+      },
+      "medium": {
+        "parts": 12,
+        "wrong": 4
+      },
+      "high": {
+        "parts": 8,
+        "wrong": 2
+      }
+    },
+    "wrong_in_high_or_medium": "6 of 7",
+    "totals_vs_instructor": {
+      "S1": [
+        85.0,
+        88.5
+      ],
+      "S2": [
+        95.5,
+        99.0
+      ],
+      "S3": [
+        96.0,
+        97.25
+      ]
+    },
+    "second_opinion": {
+      "parts": 83,
+      "scorer_mae": 1.151,
+      "app_mae_same_parts": 0.208,
+      "scorer_mae_as_fraction_of_max": 0.298,
+      "disagreement_flags": 24,
+      "flags_on_wrong_marks": 1,
+      "wrong_marks": 6,
+      "wrong_marks_flagged": "1 of 6"
+    },
+    "run": {
+      "model": "qwen3-vl:8b-instruct",
+      "seconds": 1146.9,
+      "pages": 39,
+      "new_replies": 84,
+      "cached_replies": 47
+    }
+  }
+}

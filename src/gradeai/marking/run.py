@@ -11,7 +11,10 @@ A batch of 50 scripts takes hours, so it must survive failures part-way (D15):
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -30,9 +33,14 @@ from gradeai.utils.paths import DATA_DIR
 WORK_DIR = DATA_DIR / "marking"  # git-ignored: rendered pages, cached model replies, outputs
 
 
-CACHE_DIR = WORK_DIR / "cache"
+# GRADEAI_CACHE_DIR points a run at another reply cache, e.g. an empty one to time uncached marking (D16).
+CACHE_DIR = Path(os.environ["GRADEAI_CACHE_DIR"]) if os.environ.get("GRADEAI_CACHE_DIR") else WORK_DIR / "cache"
 PARTIAL = "partial_results.json"
 STOP_AFTER_FAILURES = 3  # students failing in a row before the batch stops (a systemic problem, not one bad script)
+# Students marked at the same time (D16). Pages of one student must be read in order (each page's prompt
+# names the question the previous page ended on), so parallel work is across students. Needs Ollama to serve
+# parallel requests (OLLAMA_NUM_PARALLEL); default 1 keeps the D15 behaviour.
+STUDENT_WORKERS = max(1, int(os.environ.get("GRADEAI_STUDENT_WORKERS", "1")))
 
 
 def failed_placeholder(sub: Submission, model: str, exc: BaseException, stage: str) -> tuple[StudentResult, Flag]:
@@ -134,29 +142,56 @@ def run_batch(
     total_steps = sum(len(s.pages) for s in todo) + len(todo) * len(rubric.questions)
     done = 0
     in_a_row = 0
+    step_lock = threading.Lock()
 
     def step(m: str) -> None:
         """Each page read and each question marked is one step; 95% is reached when all are done and the
         last 5% is the cross-student check. Splits add steps, so the fraction is capped."""
         nonlocal done
-        done += 1
-        report(min(0.95, 0.95 * done / max(total_steps, 1)), m)
+        with step_lock:
+            done += 1
+            frac = min(0.95, 0.95 * done / max(total_steps, 1))
+        report(frac, m)
 
-    for i, sub in enumerate(todo):
+    def mark_student(i: int, sub: Submission) -> tuple[list[StudentResult], list[Flag]]:
         report(min(0.95, 0.95 * done / max(total_steps, 1)),
                f"Student {len(done_ids) + i + 1} of {n}: {sub.student_id}")
+        trs, read_flags = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
+        parts = split_by_identity(sub, trs)  # one file can hold several students
+        new: list[StudentResult] = []
+        new_flags: list[Flag] = []
+        for part, part_trs in parts:
+            res, f = grade_transcribed(part, part_trs, rubric, model=model, cache_dir=cache_dir,
+                                       scorer=scorer, on_step=step)
+            new.append(res)
+            new_flags.extend(f)
+        new_flags.extend(reread_flags(read_flags, [r.student_id for r in new]))
+        return new, new_flags
+
+    def outcomes():
+        """(submission, (results, flags) or the exception), one student at a time or STUDENT_WORKERS at once.
+        Stop (JobCancelled, a BaseException) is never caught here, so it ends the batch either way."""
+        if STUDENT_WORKERS == 1:
+            for i, sub in enumerate(todo):
+                try:
+                    yield sub, mark_student(i, sub)
+                except Exception as exc:  # noqa: BLE001 - reported per student below
+                    yield sub, exc
+            return
+        pool = ThreadPoolExecutor(STUDENT_WORKERS)
         try:
-            trs, read_flags = transcribe_submission(sub, rubric, model=model, cache_dir=cache_dir, on_step=step)
-            parts = split_by_identity(sub, trs)  # one file can hold several students
-            new: list[StudentResult] = []
-            new_flags: list[Flag] = []
-            for part, part_trs in parts:
-                res, f = grade_transcribed(part, part_trs, rubric, model=model, cache_dir=cache_dir,
-                                           scorer=scorer, on_step=step)
-                new.append(res)
-                new_flags.extend(f)
-            new_flags.extend(reread_flags(read_flags, [r.student_id for r in new]))
-        except Exception as exc:  # noqa: BLE001 - one bad script must not cost the other 49 their marks
+            futures = {pool.submit(mark_student, i, sub): sub for i, sub in enumerate(todo)}
+            for fut in as_completed(futures):
+                exc = fut.exception()
+                if exc is not None and not isinstance(exc, Exception):
+                    raise exc
+                yield futures[fut], exc if exc is not None else fut.result()
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+
+    for sub, outcome in outcomes():
+        if isinstance(outcome, Exception):  # one bad script must not cost the other 49 their marks
+            exc = outcome
             in_a_row += 1
             res, flag = failed_placeholder(sub, model, exc, "mark")
             failed.append(res)
@@ -167,11 +202,15 @@ def run_batch(
                                    f"a problem for every script, e.g. the local model stopped. {len(done_ids)} "
                                    "finished student(s) are saved; fix the cause and resume.") from exc
             continue
+        new, new_flags = outcome
         in_a_row = 0
         results.extend(new)
         flags.extend(new_flags)
         done_ids.add(sub.student_id)
         save_partial()
+    if STUDENT_WORKERS > 1:  # finished out of order; put students back in folder order
+        order = {s.student_id: k for k, s in enumerate(subs)}
+        results.sort(key=lambda r: order.get(r.student_id, len(order)))
 
     results.extend(failed)
     flags.extend(failed_flags)
@@ -179,8 +218,6 @@ def run_batch(
     if consistency_check:
         flags.extend(review_flags(results, rubric, model=model, on_step=lambda m: report(0.97, m)))
 
-    xlsx = write_workbook(results, flags, rubric, out_dir / "marks.xlsx")
-    write_feedback_zip(results, rubric, out_dir)
     meta = {
         "folder": str(folder), "model": model, "students": len(results), "files_or_folders": n,
         "pages": sum(r.pages for r in results), "flags": len(flags),
@@ -191,6 +228,9 @@ def run_batch(
     write_json_atomic(out_dir / "results.json", {
         "meta": meta, "rubric": rubric.model_dump(), "results": [r.model_dump() for r in results],
         "flags": [f.model_dump() for f in flags]})
+    # Results first, then the files made from them: a failed export must not lose a finished batch (D16).
+    xlsx = write_workbook(results, flags, rubric, out_dir / "marks.xlsx")
+    write_feedback_zip(results, rubric, out_dir)
     (out_dir / PARTIAL).unlink(missing_ok=True)
     report(1.0, "Done")
     return {"xlsx": xlsx, "out_dir": out_dir, "results": results, "flags": flags, "meta": meta}

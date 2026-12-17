@@ -6,6 +6,7 @@ sent to Ollama as `format`, which constrains the model to produce exactly this s
 
 from __future__ import annotations
 
+import os
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -61,11 +62,20 @@ class PageTranscription(BaseModel):
                        json_schema_extra={"maxLength": 300})  # bounds a repetition loop (llm.strict_schema)
 
 
+# D16: writing the reply is most of the marking time (21 of 25 s per part, about 500 tokens). With
+# GRADEAI_SHORT_REASONS=1 the prompt asks for one-sentence reasons and the grammar caps their length.
+# "1": one sentence (at most 30 words); "2": two or three sentences (at most 60 words). Unset: as before.
+SHORT_REASONS = os.environ.get("GRADEAI_SHORT_REASONS", "")
+REASON_CHARS = {"1": 240, "2": 450}.get(SHORT_REASONS, 0)
+
+
 class CriterionMark(BaseModel):
     criterion_id: str
     awarded: float = Field(ge=0)
-    reason: str = Field(description="Why these marks were given or deducted")
-    evidence: str = Field(default="", description="Short quote from the student's answer")
+    reason: str = Field(description="Why these marks were given or deducted",
+                        json_schema_extra={"maxLength": REASON_CHARS} if REASON_CHARS else None)
+    evidence: str = Field(default="", description="Short quote from the student's answer",
+                          json_schema_extra={"maxLength": 120} if REASON_CHARS else None)
 
 
 class QuestionGrade(BaseModel):
@@ -74,6 +84,11 @@ class QuestionGrade(BaseModel):
     comment: str = Field(default="", description="One-sentence overall feedback for the student",
                          json_schema_extra={"maxLength": 400})
     confidence: Literal["high", "medium", "low"] = "medium"
+
+
+class GroupGrade(BaseModel):
+    """Marks for several parts of one problem from one call (GRADE_GROUP=problem, D16)."""
+    parts: list[QuestionGrade]
 
 
 class ConsistencyIssue(BaseModel):

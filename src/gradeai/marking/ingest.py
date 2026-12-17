@@ -13,6 +13,7 @@ Files that are not PDFs or images are listed by `skipped_files` so the instructo
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,7 +28,9 @@ pillow_heif.register_heif_opener()  # iPhone photos are .HEIC by default
 PDF_EXT = {".pdf"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".heic", ".heif"}
 SKIP_PARTS = {"__MACOSX", ".git"}
-MAX_SIDE = 1800  # px; enough for handwriting, small enough for a local VLM
+# px; enough for handwriting, small enough for a local VLM. The model reads about one token per 32x32 pixels,
+# so 1800 px pages cost about 2,200 image tokens each; GRADEAI_MAX_SIDE tries smaller pages (D16).
+MAX_SIDE = int(os.environ.get("GRADEAI_MAX_SIDE", "1800"))
 PDF_DPI = 170
 
 
@@ -147,6 +150,8 @@ def render_file(path: Path, out_dir: Path) -> list[Path]:
     """Render one PDF or image into PNG page images inside out_dir (cached by file content)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
+    if MAX_SIDE != 1800:
+        digest += f"_{MAX_SIDE}px"  # a different page size must not reuse pages rendered at the default
     if path.suffix.lower() in PDF_EXT:
         # '_u' marks renders that went through `upright`; older renders are left alone and not reused
         existing = sorted(out_dir.glob(f"{digest}_u_p*.png"))

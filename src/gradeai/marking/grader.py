@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, TypeVar
@@ -29,9 +30,11 @@ from gradeai.marking.schemas import (
     CriterionMark,
     Flag,
     GradedQuestion,
+    GroupGrade,
     PageAnswer,
     PageTranscription,
     Question,
+    SHORT_REASONS,
     QuestionGrade,
     Rubric,
     StudentResult,
@@ -44,6 +47,18 @@ CACHE_STATS = {"hit": 0, "miss": 0}  # read by run.py so timings from cached re-
 # Parts marked at once per student. 1 (one at a time) unless measured faster on this machine; needs Ollama to
 # serve parallel requests (OLLAMA_NUM_PARALLEL). On the 32 GB M1 Pro, 3 at once was only 9% faster (D13).
 GRADE_WORKERS = max(1, int(os.environ.get("GRADEAI_GRADE_WORKERS", "1")))
+# Speed options measured in D16; the defaults are the D14 behaviour.
+# GRADEAI_GRADE_GROUP=problem marks all parts of one problem in one call instead of one call per part.
+GRADE_GROUP = os.environ.get("GRADEAI_GRADE_GROUP", "part")
+GROUP_MAX_PARTS = 5  # a longer group needs a reply long enough to loop or be cut
+# Characters of each question shown in the page-reading prompt. The list goes into every page's prompt
+# (about 1,300 of its 4,000 tokens on A2), so it is a large share of the reading time.
+QLIST_CHARS = int(os.environ.get("GRADEAI_QLIST_CHARS", "200"))
+# A separate (smaller, faster) model for reading pages; marking keeps the main model. Writing out a page is
+# about 25 s of the 8B model's time on the M1 Pro (D16), so a faster reader is the main lever for reading.
+READ_MODEL = os.environ.get("GRADEAI_READ_MODEL", "")
+# Lock around the trained scorer: students may be marked in parallel threads (run.STUDENT_WORKERS).
+_SCORER_LOCK = threading.Lock()
 
 TRANSCRIBE_SYSTEM = (
     "You transcribe students' handwritten exam answers exactly as written. You never correct, "
@@ -74,6 +89,17 @@ GRADE_SYSTEM = (
     "You are a fair, consistent university examiner. You mark strictly against the rubric, give partial "
     "credit where the rubric allows it, and explain every deduction in terms of the student's own words."
 )
+GRADE_RULES = """The answer was read from handwriting by a machine, so single symbols can be misread: z as 2, a partial
+derivative sign as 2 or d, a lost subscript or superscript. Where a symbol looks wrong but the working
+around it is consistent with the right symbol, treat it as a reading slip: judge the working by its
+meaning and do not deduct for the symbol. Deduct only for mistakes the student made (wrong step, wrong
+value, missing part). The expected answer above is correct; never mark the student down for agreeing
+with it.
+
+For every criterion give: criterion_id, awarded, reason (what is right, what is missing or wrong, and why
+marks were deducted), evidence (a short exact quote from the student's answer, or "" if nothing relevant).
+If the answer is blank or irrelevant, award 0 for each criterion and say so.
+confidence: "low" if the transcription looks garbled or you are unsure how to apply the rubric."""
 GRADE_PROMPT = """Mark this answer.
 
 Question {qid} ({max_marks} marks): {qtext}
@@ -87,17 +113,29 @@ Rubric criteria (award between 0 and the criterion's marks, in steps of 0.5):
 Student's answer (transcribed from handwriting; [illegible] marks unreadable words):
 \"\"\"{answer}\"\"\"
 
-The answer was read from handwriting by a machine, so single symbols can be misread: z as 2, a partial
-derivative sign as 2 or d, a lost subscript or superscript. Where a symbol looks wrong but the working
-around it is consistent with the right symbol, treat it as a reading slip: judge the working by its
-meaning and do not deduct for the symbol. Deduct only for mistakes the student made (wrong step, wrong
-value, missing part). The expected answer above is correct; never mark the student down for agreeing
-with it.
+""" + GRADE_RULES
+# One problem's parts in one call (GRADE_GROUP=problem, D16). Same instructions per part as GRADE_PROMPT.
+GROUP_PROMPT = """Mark these {n} answers by one student. They are the parts of one problem. Mark each part only on
+its own answer and against its own criteria; do not move credit between parts.
+{notes}
+{blocks}
 
-For every criterion give: criterion_id, awarded, reason (what is right, what is missing or wrong, and why
-marks were deducted), evidence (a short exact quote from the student's answer, or "" if nothing relevant).
-If the answer is blank or irrelevant, award 0 for each criterion and say so.
-confidence: "low" if the transcription looks garbled or you are unsure how to apply the rubric."""
+Reply with one entry in parts for each part above, in the same order, with question_id set to the part's label.
+""" + GRADE_RULES.replace("The answer was read", "Each answer was read")
+SHORT_NOTE = {
+    "1": "\nKeep each reason to one sentence of at most 30 words, each evidence quote under 15 words, and the "
+         "comment to one short sentence.",
+    "2": "\nKeep each reason to two or three sentences (at most 60 words), each evidence quote under 15 words, "
+         "and the comment to one short sentence.",
+}.get(SHORT_REASONS, "")
+GROUP_BLOCK = """=== Part {qid} ({max_marks} marks): {qtext}
+Expected answer / key points:
+{model_answer}
+Rubric criteria (award between 0 and the criterion's marks, in steps of 0.5):
+{criteria}
+{examples}Student's answer to {qid} (transcribed from handwriting; [illegible] marks unreadable words):
+\"\"\"{answer}\"\"\"
+"""
 
 
 def norm_label(label: str) -> str:
@@ -395,13 +433,16 @@ def _cached(cache_dir: Path | None, model: str, kind: str, key: str, schema: typ
 
 
 def transcribe_page(page: Path, rubric: Rubric, page_no: int | str, prev_qid: str,
-                    model: str = DEFAULT_MODEL, cache_dir: Path | None = None) -> PageTranscription:
-    questions = "\n".join(f"{q.id}: {q.text[:200]}" for q in rubric.questions)
+                    model: str = DEFAULT_MODEL, cache_dir: Path | None = None,
+                    stage: str = "transcribe") -> PageTranscription:
+    """`stage` only labels the call in the timing log (D16). READ_MODEL, if set, reads instead of `model`."""
+    model = READ_MODEL or model
+    questions = "\n".join(f"{q.id}: {q.text[:QLIST_CHARS]}" for q in rubric.questions)
     prompt = TRANSCRIBE_PROMPT.format(page_no=page_no, questions=questions, prev_qid=prev_qid or "unknown")
     key = f"{PROMPT_VERSION}|{hashlib.sha1(page.read_bytes()).hexdigest()}|{prompt}"
     return _cached(cache_dir, model, "transcribe", key, PageTranscription,
                    lambda: ask(prompt, PageTranscription, model=model, images=[page], system=TRANSCRIBE_SYSTEM,
-                               max_tokens=3000))
+                               max_tokens=3000, stage=stage))
 
 
 def split_page(page: Path) -> tuple[Path, Path]:
@@ -465,13 +506,14 @@ def read_page(page: Path, rubric: Rubric, page_no: int, prev_qid: str,
         return tr
     try:
         top_path, bottom_path = split_page(page)
-        top = transcribe_page(top_path, rubric, f"{page_no} (top half)", prev_qid, model=model, cache_dir=cache_dir)
+        top = transcribe_page(top_path, rubric, f"{page_no} (top half)", prev_qid, model=model, cache_dir=cache_dir,
+                              stage="reread_cut")
         prev = prev_qid
         for ans in top.answers:
             for label, text in split_labelled(ans.question_id, ans.text, dotted_items(rubric)):
                 prev = assign_answer(label, text, rubric, prev)[1]
         bottom = transcribe_page(bottom_path, rubric, f"{page_no} (bottom half)", prev, model=model,
-                                 cache_dir=cache_dir)
+                                 cache_dir=cache_dir, stage="reread_cut")
     except LLMError:
         return tr
     top, bottom = drop_repeated_lines(top), drop_repeated_lines(bottom)
@@ -552,38 +594,30 @@ def format_corrections(corrections: list[dict], question: Question, limit: int =
             + "\n".join(lines) + "\n")
 
 
-def grade_answer(question: Question, answer: str, rubric_notes: str = "",
-                 model: str = DEFAULT_MODEL, cache_dir: Path | None = None,
-                 corrections: list[dict] | None = None) -> QuestionGrade:
-    prompt = GRADE_PROMPT.format(
+def _grade_prompt(question: Question, answer: str, rubric_notes: str = "",
+                  corrections: list[dict] | None = None) -> str:
+    return GRADE_PROMPT.format(
         qid=question.id, max_marks=question.max_marks, qtext=question.text,
         model_answer=question.model_answer or "(not given; use the criteria)",
         criteria=_format_criteria(question.criteria),
         notes=f"\nInstructor's marking notes: {rubric_notes}\n" if rubric_notes else "",
         examples=format_corrections(corrections or [], question),
         answer=answer or "[NO ANSWER]",
-    )
-    key = f"{PROMPT_VERSION}|{prompt}"
-    raw = _cached(cache_dir, model, "grade", key, QuestionGrade,
-                  lambda: ask(prompt, QuestionGrade, model=model, system=GRADE_SYSTEM, num_ctx=8192,
-                               max_tokens=1200))
-    # Keep exactly one mark per rubric criterion, capped at its marks.
+    ) + SHORT_NOTE
+
+
+def _left_out(question: Question, raw: QuestionGrade) -> list[str]:
+    got = {c.criterion_id.strip() for c in raw.criteria}
+    return [c.id for c in question.criteria if c.id not in got]
+
+
+def _finish(question: Question, raw: QuestionGrade, extra: list[CriterionMark] = ()) -> QuestionGrade:
+    """Keep exactly one mark per rubric criterion, capped at its marks; a criterion the model skipped gets 0
+    and low confidence so the instructor checks it. `extra`: criteria from a retry, used only where the
+    first reply had none."""
     by_id = {c.criterion_id.strip(): c for c in raw.criteria}
-    left_out = [c.id for c in question.criteria if c.id not in by_id]
-    if left_out:
-        # On the real A2 scripts 11 criteria in 7 answers came back unassessed and were scored 0 (D14), mostly
-        # long answers. Ask once more, naming every criterion; take only the ones the first reply left out.
-        retry = (prompt + "\n\nYour reply must have one entry in criteria for each of "
-                 + ", ".join(c.id for c in question.criteria) + ". Keep each reason to two or three sentences.")
-        try:
-            again = _cached(cache_dir, model, "grade", f"{PROMPT_VERSION}|{retry}", QuestionGrade,
-                            lambda: ask(retry, QuestionGrade, model=model, system=GRADE_SYSTEM, num_ctx=8192,
-                                        max_tokens=1600))
-            for c in again.criteria:
-                if c.criterion_id.strip() in left_out:
-                    by_id.setdefault(c.criterion_id.strip(), c)
-        except LLMError:
-            pass
+    for c in extra:
+        by_id.setdefault(c.criterion_id.strip(), c)
     fixed = []
     for crit in question.criteria:
         got = by_id.get(crit.id)
@@ -598,6 +632,77 @@ def grade_answer(question: Question, answer: str, rubric_notes: str = "",
     raw.criteria = fixed
     raw.question_id = question.id
     return raw
+
+
+def grade_answer(question: Question, answer: str, rubric_notes: str = "",
+                 model: str = DEFAULT_MODEL, cache_dir: Path | None = None,
+                 corrections: list[dict] | None = None) -> QuestionGrade:
+    prompt = _grade_prompt(question, answer, rubric_notes, corrections)
+    key = f"{PROMPT_VERSION}|{prompt}"
+    raw = _cached(cache_dir, model, "grade", key, QuestionGrade,
+                  lambda: ask(prompt, QuestionGrade, model=model, system=GRADE_SYSTEM, num_ctx=8192,
+                               max_tokens=1200, stage="grade"))
+    left_out = _left_out(question, raw)
+    extra: list[CriterionMark] = []
+    if left_out:
+        # On the real A2 scripts 11 criteria in 7 answers came back unassessed and were scored 0 (D14), mostly
+        # long answers. Ask once more, naming every criterion; take only the ones the first reply left out.
+        retry = (prompt + "\n\nYour reply must have one entry in criteria for each of "
+                 + ", ".join(c.id for c in question.criteria) + ". Keep each reason to two or three sentences.")
+        try:
+            again = _cached(cache_dir, model, "grade", f"{PROMPT_VERSION}|{retry}", QuestionGrade,
+                            lambda: ask(retry, QuestionGrade, model=model, system=GRADE_SYSTEM, num_ctx=8192,
+                                        max_tokens=1600, stage="grade_retry"))
+            extra = [c for c in again.criteria if c.criterion_id.strip() in left_out]
+        except LLMError:
+            pass
+    return _finish(question, raw, extra)
+
+
+def problem_of(qid: str) -> str:
+    """The problem a part belongs to: '3' for 3a, 3(b) and 3.2; the whole id if it has no number."""
+    m = re.match(r"\d+", norm_label(qid))
+    return m.group(0) if m else qid
+
+
+def grade_group(questions: list[Question], answers: list[str], rubric_notes: str = "",
+                model: str = DEFAULT_MODEL, cache_dir: Path | None = None,
+                corrections: dict[str, list[dict]] | None = None) -> list[QuestionGrade]:
+    """Mark several parts of one problem in one call (GRADE_GROUP=problem, D16).
+
+    Why: per-part marking is about 28 calls per A2 student, each re-reading the same instructions. One call
+    per problem cuts that to 8. A part the reply leaves out, or whose criteria it does not all assess, is
+    marked again on its own with `grade_answer`, so a short or muddled group reply costs time, not marks."""
+    if len(questions) == 1:
+        return [grade_answer(questions[0], answers[0], rubric_notes, model=model, cache_dir=cache_dir,
+                             corrections=(corrections or {}).get(questions[0].id))]
+    blocks = "\n".join(GROUP_BLOCK.format(
+        qid=q.id, max_marks=q.max_marks, qtext=q.text,
+        model_answer=q.model_answer or "(not given; use the criteria)",
+        criteria=_format_criteria(q.criteria),
+        examples=format_corrections((corrections or {}).get(q.id, []), q),
+        answer=a or "[NO ANSWER]") for q, a in zip(questions, answers))
+    prompt = GROUP_PROMPT.format(n=len(questions), blocks=blocks,
+                                 notes=f"\nInstructor's marking notes: {rubric_notes}\n" if rubric_notes else "")
+    prompt += SHORT_NOTE
+    try:
+        reply = _cached(cache_dir, model, "grade_group", f"{PROMPT_VERSION}|{prompt}", GroupGrade,
+                        lambda: ask(prompt, GroupGrade, model=model, system=GRADE_SYSTEM, num_ctx=16384,
+                                    max_tokens=min(900 * len(questions) + 300, 6000), stage="grade_group"))
+        by_part = {}
+        for part in reply.parts:
+            by_part.setdefault(norm_label(part.question_id), part)
+    except LLMError:
+        by_part = {}
+    out = []
+    for q, a in zip(questions, answers):
+        raw = by_part.get(norm_label(q.id))
+        if raw is None or _left_out(q, raw):
+            out.append(grade_answer(q, a, rubric_notes, model=model, cache_dir=cache_dir,
+                                    corrections=(corrections or {}).get(q.id)))
+        else:
+            out.append(_finish(q, raw))
+    return out
 
 
 def transcribe_submission(
@@ -702,7 +807,7 @@ def fill_tails(sub: Submission, trs: list[PageTranscription | None], rubric: Rub
             note(f"{sub.student_id}: re-reading the {where} of page {page + 1} for the end of {q.id}")
             try:
                 part = transcribe_page(split_page(sub.pages[page])[half], rubric, f"{page + 1} ({where} half)",
-                                       q.id, model=model, cache_dir=cache_dir)
+                                       q.id, model=model, cache_dir=cache_dir, stage="reread_tail")
             except LLMError:
                 continue
             part = drop_repeated_lines(part)
@@ -762,7 +867,7 @@ def fill_gaps(sub: Submission, trs: list[PageTranscription | None], rubric: Rubr
         prev = next(q for q in reversed(order[:k]) if q in found)
         try:
             top = transcribe_page(split_page(sub.pages[page])[0], rubric, f"{page + 1} (top half)", prev,
-                                  model=model, cache_dir=cache_dir)
+                                  model=model, cache_dir=cache_dir, stage="reread_gap")
         except LLMError:
             continue
         top = drop_repeated_lines(top)
@@ -976,9 +1081,31 @@ def grade_transcribed(
         except LLMError as exc:
             return exc
 
+    def mark_group(group: list) -> list[QuestionGrade | LLMError]:
+        for q, *_ in group:
+            note(f"{name or sub.student_id}: marking Q{q.id}")
+        try:
+            return grade_group([j[0] for j in group], [j[2] for j in group], rubric.notes, model=model,
+                               cache_dir=cache_dir, corrections=corrections)
+        except LLMError as exc:
+            return [exc] * len(group)
+
     # Parts are independent, so they can be marked at the same time when Ollama serves parallel requests
     # (GRADE_WORKERS). Results are collected in rubric order, so output does not depend on the setting.
-    if GRADE_WORKERS > 1:
+    if GRADE_GROUP == "problem":
+        groups: list[list] = []
+        for job in jobs:
+            if groups and problem_of(groups[-1][-1][0].id) == problem_of(job[0].id) \
+                    and len(groups[-1]) < GROUP_MAX_PARTS:
+                groups[-1].append(job)
+            else:
+                groups.append([job])
+        if GRADE_WORKERS > 1:
+            with ThreadPoolExecutor(GRADE_WORKERS) as pool:
+                marks = [m for ms in pool.map(mark_group, groups) for m in ms]
+        else:
+            marks = [m for g in groups for m in mark_group(g)]
+    elif GRADE_WORKERS > 1:
         with ThreadPoolExecutor(GRADE_WORKERS) as pool:
             marks = list(pool.map(mark, jobs))
     else:
@@ -1003,7 +1130,8 @@ def grade_transcribed(
                               detail="The text read for this part is the question itself, not the student's "
                                      "work: the page was probably misread. Check the page and the mark."))
         if scorer is not None and answer:
-            gq.second_opinion = scorer.score_question(q, answer)
+            with _SCORER_LOCK:
+                gq.second_opinion = scorer.score_question(q, answer)
         flags.extend(mark_flags(sub.student_id, gq, q))
         graded.append(gq)
 

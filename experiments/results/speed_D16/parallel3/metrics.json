@@ -1,0 +1,172 @@
+{
+  "arm": "parallel3",
+  "settings": {
+    "GRADEAI_STUDENT_WORKERS": "3",
+    "GRADEAI_NUM_CTX": "16384"
+  },
+  "model": "qwen3-vl:8b-instruct",
+  "parallel_slots": 3,
+  "reused_page_readings": false,
+  "exit_code": 0,
+  "wall_s": 4062.0,
+  "started": "2026-12-16T21:25:41",
+  "slept_during_run": [],
+  "on_mains_at_end": true,
+  "valid": true,
+  "timing": {
+    "calls": 165,
+    "model_s": 10506.0,
+    "stages": {
+      "transcribe": {
+        "calls": 41,
+        "total_s": 5156.7,
+        "share": 0.491,
+        "mean_s": 125.8,
+        "mean_prompt_s": 28.0,
+        "mean_reply_s": 84.3,
+        "mean_load_s": 0.55,
+        "mean_prompt_tokens": 3734,
+        "mean_reply_tokens": 522,
+        "reply_tokens_per_s": 6.2
+      },
+      "grade": {
+        "calls": 84,
+        "total_s": 3976.5,
+        "share": 0.378,
+        "mean_s": 47.3,
+        "mean_prompt_s": 2.3,
+        "mean_reply_s": 43.5,
+        "mean_load_s": 0.0,
+        "mean_prompt_tokens": 673,
+        "mean_reply_tokens": 496,
+        "reply_tokens_per_s": 11.4
+      },
+      "moderate": {
+        "calls": 30,
+        "total_s": 560.6,
+        "share": 0.053,
+        "mean_s": 18.7,
+        "mean_prompt_s": 4.1,
+        "mean_reply_s": 14.1,
+        "mean_load_s": 0.0,
+        "mean_prompt_tokens": 1042,
+        "mean_reply_tokens": 329,
+        "reply_tokens_per_s": 23.3
+      },
+      "reread_tail": {
+        "calls": 5,
+        "total_s": 414.1,
+        "share": 0.039,
+        "mean_s": 82.8,
+        "mean_prompt_s": 19.4,
+        "mean_reply_s": 62.3,
+        "mean_load_s": 0.02,
+        "mean_prompt_tokens": 3091,
+        "mean_reply_tokens": 214,
+        "reply_tokens_per_s": 3.4
+      },
+      "reread_cut": {
+        "calls": 2,
+        "total_s": 231.2,
+        "share": 0.022,
+        "mean_s": 115.6,
+        "mean_prompt_s": 16.9,
+        "mean_reply_s": 97.5,
+        "mean_load_s": 0.02,
+        "mean_prompt_tokens": 2913,
+        "mean_reply_tokens": 662,
+        "reply_tokens_per_s": 6.8
+      },
+      "grade_retry": {
+        "calls": 2,
+        "total_s": 103.3,
+        "share": 0.01,
+        "mean_s": 51.6,
+        "mean_prompt_s": 0.4,
+        "mean_reply_s": 51.1,
+        "mean_load_s": 0.0,
+        "mean_prompt_tokens": 1228,
+        "mean_reply_tokens": 619,
+        "reply_tokens_per_s": 12.1
+      },
+      "reread_gap": {
+        "calls": 1,
+        "total_s": 63.6,
+        "share": 0.006,
+        "mean_s": 63.6,
+        "mean_prompt_s": 20.8,
+        "mean_reply_s": 42.6,
+        "mean_load_s": 0.01,
+        "mean_prompt_tokens": 3273,
+        "mean_reply_tokens": 155,
+        "reply_tokens_per_s": 3.6
+      }
+    }
+  },
+  "pages": 39,
+  "students": 3,
+  "accuracy": {
+    "students": 3,
+    "students_not_found": 0,
+    "students_split": 0,
+    "results_without_instructor_marks": 0,
+    "parts": 84,
+    "mae": 0.152,
+    "exact": 0.821,
+    "within_half": 0.952,
+    "mean_total_error": -2.08,
+    "total_mae": 2.08,
+    "answers_missing": 1,
+    "wrong_by_1_or_more": 4,
+    "risk_levels": {
+      "none": {
+        "parts": 42,
+        "wrong": 0
+      },
+      "low": {
+        "parts": 23,
+        "wrong": 0
+      },
+      "medium": {
+        "parts": 11,
+        "wrong": 1
+      },
+      "high": {
+        "parts": 8,
+        "wrong": 3
+      }
+    },
+    "wrong_in_high_or_medium": "4 of 4",
+    "totals_vs_instructor": {
+      "S1": [
+        86.0,
+        88.5
+      ],
+      "S2": [
+        96.5,
+        99.0
+      ],
+      "S3": [
+        96.0,
+        97.25
+      ]
+    },
+    "second_opinion": {
+      "parts": 83,
+      "scorer_mae": 1.154,
+      "app_mae_same_parts": 0.136,
+      "scorer_mae_as_fraction_of_max": 0.298,
+      "disagreement_flags": 25,
+      "flags_on_wrong_marks": 1,
+      "wrong_marks": 3,
+      "wrong_marks_flagged": "1 of 3"
+    },
+    "run": {
+      "model": "qwen3-vl:8b-instruct",
+      "seconds": 4056.8,
+      "pages": 39,
+      "new_replies": 133,
+      "cached_replies": 0
+    }
+  }
+}

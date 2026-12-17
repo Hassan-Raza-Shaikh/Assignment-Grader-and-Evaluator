@@ -13,6 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -89,6 +90,12 @@ def _style(ws, wide_cols: set[str]) -> None:
                 row[0].alignment = Alignment(wrap_text=True, vertical="top")
 
 
+def _clean(value):
+    """Drop control characters Excel cannot store. A model's reading can contain them (D16: the 4B reader wrote
+    a terminal colour code into one answer) and openpyxl then refuses to save the whole workbook."""
+    return ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value
+
+
 def write_workbook(results: list[StudentResult], flags: list[Flag], rubric: Rubric, path: str | Path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +104,7 @@ def write_workbook(results: list[StudentResult], flags: list[Flag], rubric: Rubr
             "Question text", "Criterion description", "Model answer"}
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
         for name, df in tables.items():
-            df.to_excel(xw, sheet_name=name, index=False)
+            df.map(_clean).to_excel(xw, sheet_name=name, index=False)
             _style(xw.sheets[name], wide)
         ws = xw.sheets["Marks"]
         flags_col = next((c.column for c in ws[1] if c.value == "Flags"), None)

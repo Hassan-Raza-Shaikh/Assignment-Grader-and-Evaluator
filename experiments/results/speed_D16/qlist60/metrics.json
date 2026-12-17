@@ -1,0 +1,148 @@
+{
+  "arm": "qlist60",
+  "settings": {
+    "GRADEAI_QLIST_CHARS": "60"
+  },
+  "model": "qwen3-vl:8b-instruct",
+  "parallel_slots": 0,
+  "reused_page_readings": false,
+  "consistency_check": false,
+  "exit_code": 0,
+  "wall_s": 5193.6,
+  "started": "2026-12-17T00:04:11",
+  "slept_during_run": [],
+  "on_mains_at_end": true,
+  "valid": true,
+  "timing": {
+    "calls": 142,
+    "model_s": 5138.1,
+    "stages": {
+      "grade": {
+        "calls": 84,
+        "total_s": 2166.4,
+        "share": 0.422,
+        "mean_s": 25.8,
+        "mean_prompt_s": 3.1,
+        "mean_reply_s": 20.8,
+        "mean_load_s": 0.09,
+        "mean_prompt_tokens": 762,
+        "mean_reply_tokens": 480,
+        "reply_tokens_per_s": 23.1
+      },
+      "transcribe": {
+        "calls": 39,
+        "total_s": 2133.1,
+        "share": 0.415,
+        "mean_s": 54.7,
+        "mean_prompt_s": 24.0,
+        "mean_reply_s": 28.2,
+        "mean_load_s": 0.18,
+        "mean_prompt_tokens": 3100,
+        "mean_reply_tokens": 623,
+        "reply_tokens_per_s": 22.1
+      },
+      "reread_cut": {
+        "calls": 10,
+        "total_s": 641.3,
+        "share": 0.125,
+        "mean_s": 64.1,
+        "mean_prompt_s": 10.9,
+        "mean_reply_s": 40.7,
+        "mean_load_s": 0.01,
+        "mean_prompt_tokens": 1748,
+        "mean_reply_tokens": 925,
+        "reply_tokens_per_s": 22.8
+      },
+      "grade_retry": {
+        "calls": 5,
+        "total_s": 125.8,
+        "share": 0.024,
+        "mean_s": 25.2,
+        "mean_prompt_s": 0.3,
+        "mean_reply_s": 24.8,
+        "mean_load_s": 0.0,
+        "mean_prompt_tokens": 835,
+        "mean_reply_tokens": 579,
+        "reply_tokens_per_s": 23.3
+      },
+      "reread_tail": {
+        "calls": 4,
+        "total_s": 71.5,
+        "share": 0.014,
+        "mean_s": 17.9,
+        "mean_prompt_s": 4.1,
+        "mean_reply_s": 3.6,
+        "mean_load_s": 0.02,
+        "mean_prompt_tokens": 1186,
+        "mean_reply_tokens": 84,
+        "reply_tokens_per_s": 23.2
+      }
+    }
+  },
+  "pages": 39,
+  "students": 3,
+  "accuracy": {
+    "students": 3,
+    "students_not_found": 0,
+    "students_split": 0,
+    "results_without_instructor_marks": 0,
+    "parts": 84,
+    "mae": 0.229,
+    "exact": 0.81,
+    "within_half": 0.94,
+    "mean_total_error": 0.42,
+    "total_mae": 3.92,
+    "answers_missing": 0,
+    "wrong_by_1_or_more": 5,
+    "risk_levels": {
+      "none": {
+        "parts": 47,
+        "wrong": 0
+      },
+      "low": {
+        "parts": 15,
+        "wrong": 0
+      },
+      "medium": {
+        "parts": 14,
+        "wrong": 4
+      },
+      "high": {
+        "parts": 8,
+        "wrong": 1
+      }
+    },
+    "wrong_in_high_or_medium": "5 of 5",
+    "totals_vs_instructor": {
+      "S1": [
+        95.0,
+        88.5
+      ],
+      "S2": [
+        96.5,
+        99.0
+      ],
+      "S3": [
+        94.5,
+        97.25
+      ]
+    },
+    "second_opinion": {
+      "parts": 84,
+      "scorer_mae": 1.122,
+      "app_mae_same_parts": 0.229,
+      "scorer_mae_as_fraction_of_max": 0.286,
+      "disagreement_flags": 23,
+      "flags_on_wrong_marks": 1,
+      "wrong_marks": 5,
+      "wrong_marks_flagged": "1 of 5"
+    },
+    "run": {
+      "model": "qwen3-vl:8b-instruct",
+      "seconds": 5190.1,
+      "pages": 39,
+      "new_replies": 140,
+      "cached_replies": 0
+    }
+  }
+}

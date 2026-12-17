@@ -555,3 +555,86 @@ upload fields).
 **Trade-off.** A placeholder student shows up in the export with no marks; the flag and the incomplete state say
 why. The three-in-a-row rule could stop a batch that only had three bad files in a row; it can be resumed
 straight away.
+
+## D16: Where marking time goes, and what makes it faster
+
+**Why now.** The instructor judged the held-out time too slow: 10 A2 scripts (137 pages) took 4.5 h on the 32 GB
+M1 Pro, 426 model calls at about 38 s each, about 27 min per student. Before changing anything we measure.
+
+1. **Timing log** (`GRADEAI_TIMING_LOG`, `marking/llm.py`). One JSON line per model call: stage (`transcribe`,
+   `reread_cut`, `reread_gap`, `reread_tail`, `grade`, `grade_retry`, `grade_group`, `moderate`), image sizes,
+   context size, and Ollama's own split into reading the prompt and writing the reply. Counts and seconds only,
+   no prompt or reply text, so the log holds no student work and can be committed. `marking/timing.py`
+   summarises it per stage. First reading (one A2 page): 4,026 prompt tokens, of which about 2,240 are the
+   1271x1800 page image and about 1,300 the list of all 28 question parts; 32 s reading, 22 s writing.
+2. **Laptop sleep spoils timings.** The first baseline was run on battery with the lid closed: macOS slept 47
+   times and single pages took up to 610 s. That run was thrown away. `marking/speed.py` now waits for mains
+   power before each arm and marks an arm invalid if `pmset` logged a sleep while it ran.
+3. **Speed options, all off by default** (the app behaves as in D15 unless set):
+   - `GRADEAI_GRADE_GROUP=problem`: one call marks all parts of a problem (at most 5), instead of one call per
+     part (8 calls instead of 28 per A2 student). A part the reply leaves out, or whose criteria it does not
+     all assess, is marked again on its own, so a poor group reply costs time, not marks. `GRADE_PROMPT` text
+     is unchanged (checked), so cached per-part replies stay valid.
+   - `GRADEAI_STUDENT_WORKERS`: several students at once. Pages of one student stay in order (each page's
+     prompt names the question the previous page ended on). Results are put back in folder order; Stop still
+     stops; the trained scorer is behind a lock. Needs an Ollama server with parallel slots; the default Ollama
+     app here serves one request at a time (`n_seq_max = 1`), which is why D13's "3 parts at once, 9% faster"
+     barely helped. The experiment starts its own `ollama serve` on port 11435 with `OLLAMA_NUM_PARALLEL=3`.
+   - `GRADEAI_NUM_CTX`: one context size for every call; Ollama reloads a model when the size changes, and
+     parallel requests can only share a model that agrees on it.
+   - `GRADEAI_MAX_SIDE`: page image size (default 1800 px). Rendered pages are keyed by size.
+   - `GRADEAI_QLIST_CHARS`: characters of each question in the page-reading prompt (default 200).
+   - A different model (`qwen3-vl:30b-a3b-instruct`, about 3B parameters active per token).
+4. **Experiment** (`scripts/speed_bench.py`). Three A2 scripts (16 + 13 + 10 pages, near the class mean of 13.7)
+   marked from an empty reply cache per arm, one setting changed per arm, accuracy scored against the A2
+   reference marks for those 3 students (`claude_marks.csv`, written blind by Claude in D14). These 3 scripts
+   were part of the D14 held-out set; the held-out figure was reported before any tuning, and this experiment
+   compares arms with each other, not with that figure. The "group" arm reuses the baseline's page readings so
+   only marking is new. Results: `experiments/results/speed_D16/<arm>/` (metrics.json, timing.md, calls.jsonl).
+   Run outputs with student work stay in `data/marking/experiment_runs/speed_D16/`.
+5. **GPU estimate without sending student work** (`scripts/replay_benchmark.py`,
+   `notebooks/06_gpu_speed_replay.ipynb`). The replay rebuilds each logged call from its counts: a generated
+   lined page of the same pixel size, filler text up to the same prompt tokens, and a reply forced to the same
+   length, and reads Ollama's own timings. Run on the Mac and on a GPU (Colab/Kaggle T4), the ratio per stage of
+   GPU replay to Mac replay scales the real Mac stage times. Smoke test on the Mac: prompt tokens within about
+   20 of the real calls, and replayed calls 5-15% faster than the real ones, which is why the GPU is compared
+   with a Mac replay and not with the real run. The script is standalone (requests + Pillow) so it runs on a
+   fresh notebook without installing the project.
+
+**Why / requirement.** Efficiency (spec §20, 10 marks: at least two efficiency strategies with a speed/accuracy
+plot) and the prototype (10 marks): an instructor must be able to mark a class in reasonable time.
+
+**Trade-off.** Grouped marking puts several answers in one prompt, which could let one part's answer influence
+another's mark; the per-part fallback and the accuracy comparison are there to catch that. Parallel students
+use more memory (one context per slot). Smaller images and a shorter question list may cost reading accuracy.
+Each is measured before any default changes.
+
+**Results (2026-12-17; full table in `experiments/results/speed_D16/README.md`).** Keep rule, fixed before the
+last two arms ran: part MAE <= 0.18 and exact >= 0.80 (baseline 0.152 / 0.821).
+
+| Arm | Minutes | Part MAE | Exact | Kept |
+|---|---|---|---|---|
+| baseline (with consistency check) | 90.6 | 0.152 | 0.821 | |
+| 3 students at once | 67.7 | 0.152 | 0.821 | yes, now the app default |
+| one call per problem (marking only) | 41.6 | 0.193 | 0.810 | no |
+| one-sentence reasons (marking only) | 19.2 | 0.223 | 0.798 | no (optional) |
+| two-to-three-sentence reasons (marking only) | 19.8 | 0.223 | 0.798 | no |
+| 1280 px pages (no consistency check) | 71.3 | 0.396 | 0.774 | no |
+| 60-character question list (no consistency check) | 86.6 | 0.229 | 0.810 | no |
+| 4B page reader (no consistency check) | 83.0 | 0.366 | 0.833 | no |
+| 3 students at once + one-sentence reasons | 53.8 | 0.229 | 0.786 | opt-in only |
+
+6. **Default change: three students at once.** Identical marks on all 84 parts and 25% less time (139 -> 104 s
+   per page). `scripts/serve.py` now starts a private `ollama serve` on 127.0.0.1:11436 with 3 slots and one
+   16k context and stops it on exit; `--workers 1` restores the old path through the Ollama app. Every other
+   option stays off: each one lost accuracy, and the 4B reader and the short question list were not even faster
+   (the 4B model writes 1.7 times the tokens per page; the short list caused 5 times the cut-page re-reads).
+7. **Bug found by the 4B arm.** A reading containing a terminal control character made openpyxl refuse to save
+   the workbook, and the batch then lost `results.json`, which was written after the workbook. Now control
+   characters are dropped in `export.py` and `results.json` is written first.
+8. **Where the time is.** Most of each call is the model writing its reply at ~22 tokens/s (page reading 26 of
+   56 s, part marking 21 of 25 s). On this Mac the remaining levers cost accuracy. How much faster a GPU writes is
+   what the replay benchmark (item 5) measures, without sending student work anywhere.
+9. **Opt-in fast mode.** Parallel students plus one-sentence reasons: 53.8 min (83 s per page, 41% faster than
+   before), part MAE 0.229. It fails the keep rule, so it is off; `GRADEAI_SHORT_REASONS=1` turns it on. The 7
+   parts it gets wrong by a mark or more are all rated high or medium risk, so they land in the review list.

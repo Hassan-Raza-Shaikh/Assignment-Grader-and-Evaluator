@@ -32,6 +32,7 @@ def main() -> None:
     g.add_argument("--model", default=DEFAULT_MODEL)
     g.add_argument("--no-second-opinion", action="store_true")
     g.add_argument("--no-consistency", action="store_true")
+    g.add_argument("--out", help="Output folder (default: a new folder under data/marking/runs)")
     a = ap.parse_args()
 
     if a.cmd == "draft":
@@ -43,7 +44,7 @@ def main() -> None:
         print(f"Draft rubric ({len(rubric.questions)} parts, {rubric.total_marks} marks) -> {a.out}")
         print('Review it, then set "approved": true before grading.')
     else:
-        out = run_batch(a.folder, load_rubric(a.rubric), model=a.model,
+        out = run_batch(a.folder, load_rubric(a.rubric), model=a.model, out_dir=a.out,
                         use_second_opinion=not a.no_second_opinion, consistency_check=not a.no_consistency,
                         progress=lambda f, m: print(f"[{f:5.1%}] {m}", flush=True))
         print(f"\nWorkbook: {out['xlsx']}\n{out['meta']}")

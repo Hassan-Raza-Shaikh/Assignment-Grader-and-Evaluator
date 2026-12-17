@@ -1,0 +1,123 @@
+{
+  "arm": "group",
+  "settings": {
+    "GRADEAI_GRADE_GROUP": "problem"
+  },
+  "model": "qwen3-vl:8b-instruct",
+  "parallel_slots": 0,
+  "reused_page_readings": true,
+  "exit_code": 0,
+  "wall_s": 2497.0,
+  "started": "2026-12-16T20:44:01",
+  "slept_during_run": [],
+  "on_mains_at_end": true,
+  "valid": true,
+  "timing": {
+    "calls": 63,
+    "model_s": 2459.5,
+    "stages": {
+      "grade_group": {
+        "calls": 24,
+        "total_s": 1712.4,
+        "share": 0.696,
+        "mean_s": 71.4,
+        "mean_prompt_s": 7.1,
+        "mean_reply_s": 64.1,
+        "mean_load_s": 0.07,
+        "mean_prompt_tokens": 1735,
+        "mean_reply_tokens": 1432,
+        "reply_tokens_per_s": 22.3
+      },
+      "moderate": {
+        "calls": 34,
+        "total_s": 587.0,
+        "share": 0.239,
+        "mean_s": 17.3,
+        "mean_prompt_s": 3.0,
+        "mean_reply_s": 7.1,
+        "mean_load_s": 0.0,
+        "mean_prompt_tokens": 853,
+        "mean_reply_tokens": 166,
+        "reply_tokens_per_s": 23.3
+      },
+      "grade": {
+        "calls": 5,
+        "total_s": 160.0,
+        "share": 0.065,
+        "mean_s": 32.0,
+        "mean_prompt_s": 3.1,
+        "mean_reply_s": 28.3,
+        "mean_load_s": 0.5,
+        "mean_prompt_tokens": 777,
+        "mean_reply_tokens": 662,
+        "reply_tokens_per_s": 23.4
+      }
+    }
+  },
+  "pages": 39,
+  "students": 3,
+  "accuracy": {
+    "students": 3,
+    "students_not_found": 0,
+    "students_split": 0,
+    "results_without_instructor_marks": 0,
+    "parts": 84,
+    "mae": 0.193,
+    "exact": 0.81,
+    "within_half": 0.94,
+    "mean_total_error": -3.58,
+    "total_mae": 3.58,
+    "answers_missing": 1,
+    "wrong_by_1_or_more": 5,
+    "risk_levels": {
+      "none": {
+        "parts": 43,
+        "wrong": 0
+      },
+      "low": {
+        "parts": 23,
+        "wrong": 0
+      },
+      "medium": {
+        "parts": 12,
+        "wrong": 2
+      },
+      "high": {
+        "parts": 6,
+        "wrong": 3
+      }
+    },
+    "wrong_in_high_or_medium": "5 of 5",
+    "totals_vs_instructor": {
+      "S1": [
+        82.0,
+        88.5
+      ],
+      "S2": [
+        96.0,
+        99.0
+      ],
+      "S3": [
+        96.0,
+        97.25
+      ]
+    },
+    "second_opinion": {
+      "parts": 83,
+      "scorer_mae": 1.151,
+      "app_mae_same_parts": 0.178,
+      "scorer_mae_as_fraction_of_max": 0.298,
+      "disagreement_flags": 26,
+      "flags_on_wrong_marks": 1,
+      "wrong_marks": 4,
+      "wrong_marks_flagged": "1 of 4"
+    },
+    "run": {
+      "model": "qwen3-vl:8b-instruct",
+      "seconds": 2493.4,
+      "pages": 39,
+      "new_replies": 29,
+      "cached_replies": 47
+    }
+  }
+}
